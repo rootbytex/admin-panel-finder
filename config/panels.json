@@ -1,0 +1,251 @@
+{
+  "cpanel": {
+    "label": "cPanel",
+    "panel_type": "cPanel",
+    "admin_paths": ["/", "/login", "/cpanel", "/whm", "/webmail"],
+    "ports": [2082, 2083, 2086, 2087, 2095, 2096],
+    "patterns": [
+      {"kind": "title", "regex": "cpanel", "weight": 25},
+      {"kind": "html", "regex": "cPanel", "weight": 15},
+      {"kind": "html", "regex": "whm", "weight": 10},
+      {"kind": "header", "key": "server", "regex": "cpsrvd|cpanel", "weight": 25},
+      {"kind": "path", "value": ":2083", "weight": 10}
+    ],
+    "negative_patterns": []
+  },
+  "plesk": {
+    "label": "Plesk",
+    "panel_type": "Plesk",
+    "admin_paths": ["/login_up.php", "/login.php", "/smb/auth/login"],
+    "ports": [8443, 8880],
+    "patterns": [
+      {"kind": "title", "regex": "plesk", "weight": 25},
+      {"kind": "html", "regex": "Plesk", "weight": 15},
+      {"kind": "header", "key": "server", "regex": "sw-cp-server|plesk", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "directadmin": {
+    "label": "DirectAdmin",
+    "panel_type": "DirectAdmin",
+    "admin_paths": ["/", "/CMD_LOGIN"],
+    "ports": [2222],
+    "patterns": [
+      {"kind": "title", "regex": "directadmin", "weight": 25},
+      {"kind": "html", "regex": "DirectAdmin", "weight": 20},
+      {"kind": "path", "value": "/CMD_LOGIN", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
+  "webmin": {
+    "label": "Webmin",
+    "panel_type": "Webmin",
+    "admin_paths": ["/webmin", "/session_login.cgi"],
+    "ports": [10000, 10001],
+    "patterns": [
+      {"kind": "title", "regex": "webmin", "weight": 25},
+      {"kind": "html", "regex": "Webmin", "weight": 15},
+      {"kind": "html", "regex": "session_login\\.cgi", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "cockpit": {
+    "label": "Cockpit",
+    "panel_type": "Cockpit",
+    "admin_paths": ["/", "/login"],
+    "ports": [9090],
+    "patterns": [
+      {"kind": "title", "regex": "cockpit", "weight": 25},
+      {"kind": "html", "regex": "cockpit", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
+  "phpmyadmin": {
+    "label": "phpMyAdmin",
+    "panel_type": "phpMyAdmin",
+    "admin_paths": ["/phpmyadmin", "/phpMyAdmin", "/pma"],
+    "patterns": [
+      {"kind": "title", "regex": "phpmyadmin", "weight": 25},
+      {"kind": "html", "regex": "pmahomme|phpMyAdmin", "weight": 20},
+      {"kind": "html", "regex": "pma_username", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "adminer": {
+    "label": "Adminer",
+    "panel_type": "Adminer",
+    "admin_paths": ["/adminer.php", "/adminer"],
+    "patterns": [
+      {"kind": "title", "regex": "adminer", "weight": 25},
+      {"kind": "html", "regex": "Adminer", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "roundcube": {
+    "label": "Roundcube",
+    "panel_type": "Roundcube/Webmail",
+    "admin_paths": ["/roundcube", "/webmail"],
+    "patterns": [
+      {"kind": "title", "regex": "roundcube", "weight": 25},
+      {"kind": "html", "regex": "roundcube", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "grafana": {
+    "label": "Grafana",
+    "panel_type": "Grafana",
+    "admin_paths": ["/login", "/admin"],
+    "patterns": [
+      {"kind": "title", "regex": "grafana", "weight": 25},
+      {"kind": "html", "regex": "grafana", "weight": 15},
+      {"kind": "html", "regex": "public/build/", "weight": 15},
+      {"kind": "header", "key": "set-cookie", "regex": "grafana_sess", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "kibana": {
+    "label": "Kibana",
+    "panel_type": "Kibana",
+    "admin_paths": ["/login", "/app/kibana"],
+    "patterns": [
+      {"kind": "title", "regex": "kibana", "weight": 25},
+      {"kind": "html", "regex": "kbn-injected-metadata|kibana", "weight": 20},
+      {"kind": "header", "key": "kbn-name", "regex": ".", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "jenkins": {
+    "label": "Jenkins",
+    "panel_type": "Jenkins",
+    "admin_paths": ["/login", "/manage"],
+    "patterns": [
+      {"kind": "title", "regex": "jenkins", "weight": 25},
+      {"kind": "header", "key": "x-jenkins", "regex": ".", "weight": 25},
+      {"kind": "header", "key": "x-hudson", "regex": ".", "weight": 20},
+      {"kind": "html", "regex": "Jenkins", "weight": 10}
+    ],
+    "negative_patterns": []
+  },
+  "gitlab": {
+    "label": "GitLab",
+    "panel_type": "GitLab",
+    "admin_paths": ["/users/sign_in", "/admin"],
+    "patterns": [
+      {"kind": "title", "regex": "gitlab", "weight": 25},
+      {"kind": "html", "regex": "GitLab", "weight": 15},
+      {"kind": "header", "key": "set-cookie", "regex": "_gitlab_session", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "portainer": {
+    "label": "Portainer",
+    "panel_type": "Portainer",
+    "admin_paths": ["/", "/#!/auth"],
+    "ports": [9000, 9443],
+    "patterns": [
+      {"kind": "title", "regex": "portainer", "weight": 25},
+      {"kind": "html", "regex": "Portainer", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "virtualmin": {
+    "label": "Virtualmin",
+    "panel_type": "Virtualmin",
+    "admin_paths": ["/session_login.cgi", "/virtual-server"],
+    "ports": [10000],
+    "patterns": [
+      {"kind": "title", "regex": "virtualmin", "weight": 25},
+      {"kind": "html", "regex": "Virtualmin", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "ispconfig": {
+    "label": "ISPConfig",
+    "panel_type": "ISPConfig",
+    "admin_paths": ["/", "/login", "/ispconfig"],
+    "ports": [8080],
+    "patterns": [
+      {"kind": "title", "regex": "ispconfig", "weight": 25},
+      {"kind": "html", "regex": "ISPConfig", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "cyberpanel": {
+    "label": "CyberPanel",
+    "panel_type": "CyberPanel",
+    "admin_paths": ["/", "/base/login"],
+    "ports": [8090],
+    "patterns": [
+      {"kind": "title", "regex": "cyberpanel", "weight": 25},
+      {"kind": "html", "regex": "CyberPanel", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "hestia": {
+    "label": "Hestia",
+    "panel_type": "Hestia",
+    "admin_paths": ["/", "/login/"],
+    "ports": [8083],
+    "patterns": [
+      {"kind": "title", "regex": "hestia", "weight": 25},
+      {"kind": "html", "regex": "Hestia Control Panel", "weight": 20},
+      {"kind": "html", "regex": "Vesta Control Panel", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
+  "cwp": {
+    "label": "CWP",
+    "panel_type": "CWP",
+    "admin_paths": ["/", "/login/index.php"],
+    "ports": [2030, 2031],
+    "patterns": [
+      {"kind": "title", "regex": "centos web panel|cwp", "weight": 25},
+      {"kind": "html", "regex": "CentOS Web Panel", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "aapanel": {
+    "label": "aaPanel",
+    "panel_type": "aaPanel",
+    "admin_paths": ["/", "/login"],
+    "ports": [7800, 8888],
+    "patterns": [
+      {"kind": "title", "regex": "aapanel|bt-panel|bao ta", "weight": 25},
+      {"kind": "html", "regex": "aaPanel|BT-Panel", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "litespeed": {
+    "label": "LiteSpeed",
+    "panel_type": "LiteSpeed",
+    "admin_paths": ["/", "/login.php"],
+    "ports": [7080],
+    "patterns": [
+      {"kind": "title", "regex": "litespeed", "weight": 25},
+      {"kind": "html", "regex": "LiteSpeed WebAdmin|OpenLiteSpeed", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "froxlor": {
+    "label": "Froxlor",
+    "panel_type": "Froxlor",
+    "admin_paths": ["/", "/froxlor"],
+    "ports": [8080],
+    "patterns": [
+      {"kind": "title", "regex": "froxlor", "weight": 25},
+      {"kind": "html", "regex": "Froxlor", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "interworx": {
+    "label": "InterWorx",
+    "panel_type": "InterWorx",
+    "admin_paths": ["/", "/nodeworx", "/siteworx"],
+    "ports": [2443],
+    "patterns": [
+      {"kind": "title", "regex": "interworx|nodeworx|siteworx", "weight": 25},
+      {"kind": "html", "regex": "InterWorx|NodeWorx", "weight": 20}
+    ],
+    "negative_patterns": []
+  }
+}

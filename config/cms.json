@@ -1,0 +1,135 @@
+{
+  "wordpress": {
+    "label": "WordPress",
+    "panel_type": "WordPress Admin",
+    "admin_paths": ["/wp-admin", "/wp-login.php", "/wp-json/"],
+    "patterns": [
+      {"kind": "meta", "regex": "wordpress", "weight": 25},
+      {"kind": "generator", "regex": "wordpress", "weight": 25},
+      {"kind": "html", "regex": "wp-content/", "weight": 15},
+      {"kind": "html", "regex": "wp-includes/", "weight": 15},
+      {"kind": "html", "regex": "wp-json", "weight": 15},
+      {"kind": "html", "regex": "wp-login\\.php", "weight": 20},
+      {"kind": "header", "key": "link", "regex": "api\\.w\\.org", "weight": 20},
+      {"kind": "header", "key": "x-redirect-by", "regex": "wordpress", "weight": 20},
+      {"kind": "title", "regex": "log\\s*in.{0,40}wordpress|wordpress.{0,40}log\\s*in", "weight": 25},
+      {"kind": "path", "value": "/wp-login.php", "weight": 15},
+      {"kind": "path", "value": "/wp-admin", "weight": 10},
+      {"kind": "cookie", "regex": "wordpress_", "weight": 15}
+    ],
+    "negative_patterns": [
+      {"kind": "html", "regex": "not a wordpress", "weight": 20}
+    ]
+  },
+  "joomla": {
+    "label": "Joomla",
+    "panel_type": "Joomla Admin",
+    "admin_paths": ["/administrator", "/administrator/index.php"],
+    "patterns": [
+      {"kind": "generator", "regex": "joomla", "weight": 25},
+      {"kind": "html", "regex": "/administrator/", "weight": 15},
+      {"kind": "html", "regex": "option=com_", "weight": 15},
+      {"kind": "html", "regex": "joomla", "weight": 15},
+      {"kind": "title", "regex": "joomla", "weight": 20},
+      {"kind": "path", "value": "/administrator", "weight": 15},
+      {"kind": "cookie", "regex": "joomla", "weight": 10}
+    ],
+    "negative_patterns": []
+  },
+  "drupal": {
+    "label": "Drupal",
+    "panel_type": "Drupal Admin",
+    "admin_paths": ["/user/login", "/admin"],
+    "patterns": [
+      {"kind": "generator", "regex": "drupal", "weight": 25},
+      {"kind": "header", "key": "x-drupal-cache", "regex": ".", "weight": 20},
+      {"kind": "header", "key": "x-generator", "regex": "drupal", "weight": 20},
+      {"kind": "html", "regex": "sites/default/files", "weight": 15},
+      {"kind": "html", "regex": "Drupal\\.settings", "weight": 20},
+      {"kind": "html", "regex": "/user/login", "weight": 10},
+      {"kind": "cookie", "regex": "SESS", "weight": 5}
+    ],
+    "negative_patterns": []
+  },
+  "magento": {
+    "label": "Magento",
+    "panel_type": "Magento Admin",
+    "admin_paths": ["/admin"],
+    "patterns": [
+      {"kind": "html", "regex": "Mage\\.Cookies|Magento", "weight": 20},
+      {"kind": "html", "regex": "skin/frontend", "weight": 10},
+      {"kind": "cookie", "regex": "frontend=", "weight": 10},
+      {"kind": "title", "regex": "magento", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "prestashop": {
+    "label": "PrestaShop",
+    "panel_type": "PrestaShop Admin",
+    "admin_paths": ["/admin"],
+    "patterns": [
+      {"kind": "generator", "regex": "prestashop", "weight": 25},
+      {"kind": "html", "regex": "prestashop", "weight": 15},
+      {"kind": "cookie", "regex": "PrestaShop", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
+  "opencart": {
+    "label": "OpenCart",
+    "panel_type": "OpenCart Admin",
+    "admin_paths": ["/admin", "/admin/index.php"],
+    "patterns": [
+      {"kind": "html", "regex": "catalog/view/theme", "weight": 15},
+      {"kind": "html", "regex": "Powered By OpenCart", "weight": 20},
+      {"kind": "title", "regex": "opencart", "weight": 20}
+    ],
+    "negative_patterns": []
+  },
+  "ghost": {
+    "label": "Ghost",
+    "panel_type": "Ghost Admin",
+    "admin_paths": ["/ghost"],
+    "patterns": [
+      {"kind": "generator", "regex": "ghost", "weight": 25},
+      {"kind": "html", "regex": "ghost-admin|/ghost/", "weight": 20},
+      {"kind": "header", "key": "x-ghost-cache", "regex": ".", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
+  "laravel": {
+    "label": "Laravel",
+    "panel_type": "Laravel",
+    "admin_paths": ["/login", "/admin"],
+    "patterns": [
+      {"kind": "cookie", "regex": "laravel_session", "weight": 20},
+      {"kind": "html", "regex": "csrf-token", "weight": 5},
+      {"kind": "header", "key": "set-cookie", "regex": "XSRF-TOKEN", "weight": 10}
+    ],
+    "negative_patterns": []
+  },
+  "django": {
+    "label": "Django",
+    "panel_type": "Django Admin",
+    "admin_paths": ["/admin", "/admin/login"],
+    "patterns": [
+      {"kind": "html", "regex": "csrfmiddlewaretoken", "weight": 20},
+      {"kind": "html", "regex": "django", "weight": 10},
+      {"kind": "cookie", "regex": "csrftoken", "weight": 15},
+      {"kind": "title", "regex": "django administration|log in.*django", "weight": 25},
+      {"kind": "path", "value": "/admin/login", "weight": 10}
+    ],
+    "negative_patterns": []
+  },
+  "aspnet": {
+    "label": "ASP.NET",
+    "panel_type": "ASP.NET",
+    "admin_paths": ["/admin", "/login", "/Account/Login"],
+    "patterns": [
+      {"kind": "header", "key": "x-aspnet-version", "regex": ".", "weight": 20},
+      {"kind": "header", "key": "x-powered-by", "regex": "ASP\\.NET", "weight": 15},
+      {"kind": "html", "regex": "__VIEWSTATE", "weight": 20},
+      {"kind": "cookie", "regex": "ASP\\.NET_SessionId", "weight": 15}
+    ],
+    "negative_patterns": []
+  }
+}

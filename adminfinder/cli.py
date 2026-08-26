@@ -1,0 +1,470 @@
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+
+from . import __tool_name__, __version__
+from .brand import GITHUB, OWNER
+from .models import ScanConfig
+from .report import ReportEngine, target_output_dir
+from .scanner import Scanner
+from .target import validate_target
+
+
+def _parse_exclude(values: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in values or []:
+        for part in str(raw).split(","):
+            token = part.strip().lower()
+            if token and token not in seen:
+                seen.add(token)
+                out.append(token)
+    return out
+
+
+def _configure_stdio() -> None:
+    from .terminal import configure_terminal
+
+    configure_terminal()
+
+
+def _disable_tls_warnings() -> None:
+    try:
+        import urllib3
+
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    except Exception:
+        pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="main.py",
+        description=(
+            f"{__tool_name__} — finds admin, login and CMS panels on in-scope hosts. "
+            "Passive DNS plus safe GET/HEAD only. No brute-force, no exploits, no credential tests."
+        ),
+    )
+    parser.add_argument("domain", nargs="?", help="Root domain, e.g. example.com")
+    parser.add_argument("--scope", dest="scope_file", help="Scope file (one host/pattern per line)")
+    parser.add_argument("--threads", type=int, default=64, help="Worker threads (default: 64)")
+    parser.add_argument(
+        "--host-concurrency",
+        type=int,
+        default=16,
+        help="Max parallel HTTP streams per host (default: 16)",
+    )
+    parser.add_argument("--rate", type=float, default=80.0, help="Global HTTP requests per second (default: 80)")
+    parser.add_argument("--timeout", type=float, default=2.5, help="TCP/HTTP timeout seconds (default: 2.5)")
+    parser.add_argument("--output", default="results", help="Output directory (default: results)")
+    parser.add_argument("--json", dest="json_stdout", action="store_true", help="Print findings JSON to stdout")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Verbose logging")
+    parser.add_argument("--quiet", "-q", action="store_true", help="Hide live URL/status lines")
+    parser.add_argument(
+        "--plain",
+        action="store_true",
+        help="Disable animated TUI (CI / logs)",
+    )
+    parser.add_argument(
+        "--full-ports",
+        action="store_true",
+        help="Also probe extra high-value ports (Grafana, Jenkins, ...). Hosting panel ports are always checked.",
+    )
+    parser.add_argument("--resume", action="store_true", help="Skip hosts listed in results/.../state.json")
+    parser.add_argument("--only-admin-hosts", action="store_true", help="Scan apex/www plus admin-like hostnames only")
+    parser.add_argument("--exclude-cdn", action="store_true", help="Skip cdn/static/assets/img/media hosts")
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="LABEL",
+        help="Skip host labels (repeat or comma-separated), e.g. --exclude blog,dev",
+    )
+    parser.add_argument("--proxy", help="HTTP proxy URL, e.g. http://127.0.0.1:8080")
+    parser.add_argument("--time-limit", type=float, default=0.0, help="Stop after N seconds (0 = no limit)")
+    parser.add_argument("--max-hosts", type=int, default=0, help="Scan at most N in-scope hosts (0 = all)")
+    parser.add_argument("--no-ct", dest="ct", action="store_false", help="Disable crt.sh certificate transparency")
+    parser.add_argument("--no-wayback", dest="wayback", action="store_false", help="Disable Wayback path discovery")
+    parser.set_defaults(ct=True, wayback=True)
+    return parser
+
+
+def setup_logging(verbose: bool, error_log: str) -> None:
+    os.makedirs(os.path.dirname(error_log) or ".", exist_ok=True)
+    level = logging.DEBUG if verbose else logging.WARNING
+    root = logging.getLogger("adminfinder")
+    root.setLevel(level)
+    root.handlers.clear()
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    stream = logging.StreamHandler(sys.stderr)
+    stream.setLevel(level)
+    stream.setFormatter(fmt)
+    root.addHandler(stream)
+    file_handler = logging.FileHandler(error_log, encoding="utf-8")
+    file_handler.setLevel(logging.WARNING)
+    file_handler.setFormatter(fmt)
+    root.addHandler(file_handler)
+
+
+def _want_tui(args) -> bool:
+    if args.plain or args.json_stdout:
+        return False
+    if os.environ.get("ADMINFINDER_PLAIN"):
+        return False
+    return bool(getattr(sys.stdout, "isatty", lambda: False)() or getattr(sys.stderr, "isatty", lambda: False)())
+
+
+def _run_one_scan(args, domain: str, use_tui: bool) -> int:
+    domain, err = validate_target(domain, resolve=True)
+    if err:
+        print(err, file=sys.stderr)
+        print("ornek: python main.py example.com", file=sys.stderr)
+        return 2
+    if not domain:
+        print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
+        return 2
+
+    output_base = args.output or "results"
+    output_dir = target_output_dir(output_base, domain)
+    os.makedirs(output_dir, exist_ok=True)
+    error_log = os.path.join(output_dir, "errors.log")
+    setup_logging(args.verbose, error_log)
+
+    if not use_tui:
+        print(
+            f"{__tool_name__} v{__version__}  ·  owner {OWNER}  ·  {GITHUB}\n"
+            "authorized recon only. GET/HEAD fingerprinting. Scope is enforced."
+        )
+        print(f"Target: {domain}")
+        print(f"Rapor klasoru: {os.path.abspath(output_dir)}")
+        print(
+            f"Hiz: {args.threads} thread, host-concurrency {args.host_concurrency}, "
+            f"{args.rate:g} req/sn, timeout {args.timeout:g}s"
+        )
+
+    stop = threading.Event()
+
+    def _handle_sigint(signum, frame) -> None:  # type: ignore[no-untyped-def]
+        print("\nShutting down…", file=sys.stderr)
+        stop.set()
+
+    try:
+        signal.signal(signal.SIGINT, _handle_sigint)
+    except (ValueError, OSError):
+        pass
+
+    config = ScanConfig(
+        root=domain,
+        scope_file=args.scope_file,
+        threads=max(1, args.threads),
+        host_concurrency=max(1, args.host_concurrency),
+        rate=max(0.2, args.rate),
+        timeout=max(1.0, args.timeout),
+        output_dir=output_dir,
+        json_stdout=args.json_stdout,
+        verbose=args.verbose,
+        live=not args.quiet,
+        full_ports=args.full_ports,
+        resume=args.resume,
+        ct=args.ct,
+        wayback=args.wayback,
+        only_admin_hosts=args.only_admin_hosts,
+        exclude_cdn=args.exclude_cdn,
+        exclude=_parse_exclude(args.exclude),
+        proxy=(args.proxy or "").strip() or None,
+        time_limit=max(0.0, args.time_limit),
+        max_hosts=max(0, args.max_hosts),
+        max_retries=1,
+    )
+    scanner = Scanner(config, stop_event=stop)
+    hud = None
+    started = time.monotonic()
+    if use_tui:
+        from .tui import ScanHUD
+
+        hud = ScanHUD(
+            target=domain,
+            output_dir=os.path.abspath(output_dir),
+            http_client=scanner.http.describe(),
+        )
+        scanner.live.attach_hud(hud)
+        hud.start()
+    elif not args.quiet:
+        print(f"HTTP istemcisi: {scanner.http.describe()}")
+    try:
+        result = scanner.run()
+    except KeyboardInterrupt:
+        stop.set()
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+    finally:
+        if hud is not None:
+            hud.stop()
+
+    reporter = ReportEngine(output_dir, status_log=scanner.status_log)
+    paths = reporter.write(result)
+    abs_out = os.path.abspath(output_dir)
+    elapsed = int(time.monotonic() - started)
+    elapsed_txt = f"{elapsed // 60:02d}:{elapsed % 60:02d}"
+    if use_tui:
+        from .terminal import clear_screen
+        from .tui import render_summary
+
+        clear_screen()
+        render_summary(
+            target=domain,
+            output_dir=abs_out,
+            findings=result.findings,
+            hosts=len(result.hosts),
+            elapsed=elapsed_txt,
+        )
+    else:
+        for finding in result.findings:
+            reporter.print_finding(finding)
+        print(f"Reports written under {abs_out}")
+        print(f"Tum istekler: {os.path.join(abs_out, 'all.txt')}")
+        if paths.get("html"):
+            print(f"HTML rapor: {paths['html']}")
+        if paths.get("csv"):
+            print(f"CSV: {paths['csv']}")
+    if args.json_stdout:
+        visible = [f.to_dict() for f in result.findings if f.level != "IGNORE"]
+        print(json.dumps(visible, ensure_ascii=False, indent=2))
+    if stop.is_set():
+        return 130
+    return 0
+
+
+def _pick_index(raw: str, count: int) -> int | None:
+    if raw in {"", "0"}:
+        return 0
+    try:
+        pick = int(raw)
+    except ValueError:
+        return None
+    if pick < 1 or pick > count:
+        return None
+    return pick
+
+
+def _menu_open_file(path: str) -> None:
+    from .terminal import clear_screen
+    from .tui import ask_line, print_text_file
+
+    start = 0
+    page = 70
+    while True:
+        clear_screen()
+        nxt, total = print_text_file(path, start=start, max_lines=page)
+        if nxt >= total:
+            ask_line("  [Enter] dosya listesine don... ")
+            return
+        raw = ask_line("  [Enter] devam  |  0 dur: ")
+        if raw in {"0", "q", "Q"}:
+            return
+        start = nxt
+
+
+def _menu_browse_folder(folder: str) -> None:
+    from .terminal import clear_screen
+    from .tui import ask_line, list_report_files, print_file_list
+
+    while True:
+        clear_screen()
+        files = list_report_files(folder)
+        print_file_list(folder, files)
+        if not files:
+            ask_line("  [Enter] geri... ")
+            return
+        raw = ask_line("  dosya no (0=klasorler): ")
+        pick = _pick_index(raw, len(files))
+        if pick is None:
+            print("  gecersiz secim.")
+            ask_line("  [Enter] devam... ")
+            continue
+        if pick == 0:
+            return
+        _menu_open_file(files[pick - 1][1])
+
+
+def _menu_view_results(output_base: str) -> None:
+    from .terminal import clear_screen
+    from .tui import ask_line, list_result_dirs, print_folder_list
+
+    while True:
+        clear_screen()
+        items = list_result_dirs(output_base)
+        print_folder_list(items)
+        if not items:
+            ask_line("  [Enter] menuye don... ")
+            return
+        raw = ask_line("  klasor no (0=menu): ")
+        pick = _pick_index(raw, len(items))
+        if pick is None:
+            print("  gecersiz secim.")
+            ask_line("  [Enter] devam... ")
+            continue
+        if pick == 0:
+            return
+        _menu_browse_folder(items[pick - 1][1])
+
+
+def _edit_setting(args, spec: dict) -> None:
+    from .settings import apply_to_args, format_value, parse_input, save_settings, snapshot
+
+    current = snapshot(args)[spec["key"]]
+    shown = format_value(spec["key"], current)
+    if spec["kind"] == "bool":
+        apply_to_args(args, spec["key"], not bool(current))
+        save_settings(args)
+        return
+    from .tui import ask_line
+
+    typed = ask_line(f"  yeni {spec['label']} [{shown}] (bos=iptal, -=sil): ")
+    if not typed.strip():
+        return
+    value = parse_input(spec, typed, current)
+    if value is None:
+        print("  gecersiz deger.")
+        ask_line("  [Enter] devam... ")
+        return
+    apply_to_args(args, spec["key"], value)
+    save_settings(args)
+
+
+def _menu_advanced_settings(args) -> None:
+    from .settings import SPECS, save_settings, setting_rows
+    from .terminal import clear_screen
+    from .tui import ask_line, print_settings_screen
+
+    while True:
+        clear_screen()
+        print_settings_screen(
+            setting_rows(args),
+            title="GELISMIS AYARLAR",
+            subtitle="geri kalanlar zaten varsayilan calisir",
+            extras=[("0", "geri")],
+        )
+        raw = ask_line("  ayar no (0=geri): ")
+        if raw in {"", "0"}:
+            return
+        pick = _pick_index(raw, len(SPECS))
+        if pick is None or pick == 0:
+            print("  gecersiz secim.")
+            ask_line("  [Enter] devam... ")
+            continue
+        _edit_setting(args, SPECS[pick - 1])
+        save_settings(args)
+
+
+def _menu_settings(args) -> None:
+    from .settings import (
+        SIMPLE_SPECS,
+        apply_defaults,
+        cycle_speed_profile,
+        save_settings,
+        simple_rows,
+    )
+    from .terminal import clear_screen
+    from .tui import ask_line, print_settings_screen
+
+    while True:
+        clear_screen()
+        print_settings_screen(
+            simple_rows(args),
+            subtitle="numara: ac/kapa veya hiz degistir",
+            extras=[("A", "gelismis (gerekmezse dokunma)"), ("R", "varsayilana sifirla"), ("0", "menuye don")],
+        )
+        raw = ask_line("  secim: ")
+        if raw in {"", "0"}:
+            return
+        if raw.lower() in {"r", "reset", "sifirla"}:
+            apply_defaults(args)
+            save_settings(args)
+            continue
+        if raw.lower() in {"a", "g"}:
+            _menu_advanced_settings(args)
+            continue
+        pick = _pick_index(raw, len(SIMPLE_SPECS))
+        if pick is None or pick == 0:
+            print("  gecersiz secim.")
+            ask_line("  [Enter] devam... ")
+            continue
+        spec = SIMPLE_SPECS[pick - 1]
+        if spec["kind"] == "profile":
+            cycle_speed_profile(args)
+            save_settings(args)
+            continue
+        _edit_setting(args, spec)
+
+
+def _menu_loop(args, use_tui: bool) -> int:
+    from .settings import settings_summary
+    from .tui import ask_line, ask_target, show_menu
+
+    while True:
+        show_menu(summary=settings_summary(args))
+        try:
+            choice = ask_line("")
+        except KeyboardInterrupt:
+            print("\n  gule gule.")
+            return 0
+        if choice in {"0", "q", "Q", "exit", "cikis"}:
+            print("  gule gule.")
+            return 0
+        if choice == "1":
+            domain = ask_target()
+            if not domain:
+                continue
+            scan_tui = bool(use_tui) and not bool(args.quiet)
+            code = _run_one_scan(args, domain, scan_tui)
+            if code == 2:
+                ask_line("  [Enter] menuye don... ")
+                continue
+            if code not in (0, 130):
+                return code
+            ask_line("  [Enter] menuye don... ")
+            continue
+        if choice == "2":
+            _menu_view_results(args.output or "results")
+            continue
+        if choice == "3":
+            _menu_settings(args)
+            continue
+        print("  1, 2, 3 veya 0 yaz.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_stdio()
+    _disable_tls_warnings()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    from .settings import apply_saved_settings
+
+    tokens = argv if argv is not None else sys.argv[1:]
+    apply_saved_settings(args, tokens)
+    use_tui = _want_tui(args)
+
+    domain = (args.domain or "").strip()
+    if use_tui:
+        from .tui import play_intro
+
+        play_intro(animated=True)
+        if not domain:
+            return _menu_loop(args, use_tui=True)
+    elif not domain:
+        try:
+            domain = input("Domain: ").strip()
+        except EOFError:
+            domain = ""
+        if not domain:
+            print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
+            return 2
+    return _run_one_scan(args, domain, use_tui and not bool(args.quiet))

@@ -1,0 +1,11 @@
+{
+  "wordpress-logo": {
+    "label": "WordPress",
+    "panel_type": "WordPress Admin",
+    "patterns": [
+      {"kind": "path", "value": "/wp-admin/images/wordpress-logo.svg", "weight": 15},
+      {"kind": "path", "value": "/wp-includes/images/w-logo-blue.png", "weight": 15}
+    ],
+    "negative_patterns": []
+  }
+}

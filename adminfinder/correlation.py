@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+from .cms import CMSResult
+from .confidence import ConfidenceEngine
+from .constants import ADMIN_TITLE_HINTS
+from .html_analyzer import HTMLAnalysis
+from .models import PanelFinding, PanelType, ProbeResult, confidence_level
+from .redirect import canonical_host_redirect
+from .util import canonical_url, hostname_from_url, port_from_url, scheme_from_url
+from .waf import detect_waf
+
+
+class CorrelationEngine:
+    def __init__(self) -> None:
+        self.confidence = ConfidenceEngine()
+
+    def classify(
+        self,
+        probe: ProbeResult,
+        html: HTMLAnalysis | None,
+        cms: CMSResult,
+        *,
+        path: str,
+        soft_404: bool,
+        admin_redirect: bool,
+        favicon_hit: bool,
+        known_path: bool,
+    ) -> PanelFinding | None:
+        if probe.status is None and not probe.location:
+            return None
+        if probe.status in (301, 302, 303, 307, 308):
+            if canonical_host_redirect(probe.url, probe.location):
+                return None
+            if known_path and not admin_redirect and not (html and html.has_password_form):
+                return None
+        if soft_404 and probe.status not in (401, 403, 301, 302, 303, 307, 308):
+            # keep only if other strong signals survive the penalty
+            pass
+
+        platform = bool(cms.name and cms.confidence >= 18 and len((cms.hits[0].matches if cms.hits else [])) >= 2)
+        if cms.name and cms.confidence >= 25:
+            platform = True
+        server_ev = _server_evidence(probe, cms)
+        generic_login = _is_generic_login(html, cms, path, probe)
+        generic_public = _is_generic_public(probe, html, path, cms)
+
+        score, level, evidence = self.confidence.score(
+            probe,
+            html,
+            platform_fingerprint=platform,
+            favicon_or_asset=favicon_hit,
+            known_panel_path=known_path,
+            admin_redirect=admin_redirect,
+            server_header_evidence=server_ev,
+            soft_404=soft_404,
+            generic_login=generic_login,
+            generic_public=generic_public,
+        )
+        panel_type = _panel_type(cms, html, path, probe)
+        cms_name = cms.label if cms.name else ""
+        if panel_type == PanelType.GENERIC_LOGIN.value and score < 35:
+            return None
+        if level.value == "IGNORE" and probe.status not in (401, 403):
+            if not (
+                admin_redirect
+                and probe.status in (301, 302, 303, 307, 308)
+                and not canonical_host_redirect(probe.url, probe.location)
+            ):
+                return None
+            score = max(score, 40)
+            level = confidence_level(score)
+        if level.value == "IGNORE" and probe.status in (401, 403) and known_path:
+            score = max(score, 40)
+            level = confidence_level(score)
+
+        finding = PanelFinding(
+            url=probe.url,
+            canonical_url=canonical_url(probe.url),
+            host=probe.host or hostname_from_url(probe.url) or "",
+            port=probe.port or port_from_url(probe.url),
+            scheme=probe.scheme or scheme_from_url(probe.url),
+            type=panel_type,
+            status=probe.status,
+            confidence=score,
+            evidence=[item.message for item in evidence],
+            redirect_chain=list(probe.redirect_chain or []),
+            cms=cms_name,
+            server=probe.server,
+            title=probe.title or (html.title if html else ""),
+            level=level.value,
+            waf=detect_waf(probe.headers, probe.server),
+            soft_404=soft_404,
+        )
+        return finding
+
+    def merge(self, findings: list[PanelFinding]) -> list[PanelFinding]:
+        grouped: dict[str, PanelFinding] = {}
+        for item in findings:
+            key = item.canonical_url
+            existing = grouped.get(key)
+            if existing is None:
+                grouped[key] = item
+                continue
+            if item.confidence > existing.confidence:
+                item.evidence = _uniq(existing.evidence + item.evidence)
+                if not item.redirect_chain:
+                    item.redirect_chain = existing.redirect_chain
+                grouped[key] = item
+            else:
+                existing.evidence = _uniq(existing.evidence + item.evidence)
+                if item.redirect_chain and not existing.redirect_chain:
+                    existing.redirect_chain = item.redirect_chain
+        ordered = sorted(grouped.values(), key=lambda f: (-f.confidence, f.url))
+        return ordered
+
+
+def _uniq(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        if item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+    return out
+
+
+def _server_evidence(probe: ProbeResult, cms: CMSResult) -> bool:
+    blob = " ".join(
+        [
+            probe.server or "",
+            " ".join(f"{k}:{v}" for k, v in (probe.headers or {}).items()),
+        ]
+    ).lower()
+    tokens = (
+        "cpanel",
+        "whm",
+        "plesk",
+        "directadmin",
+        "webmin",
+        "hestia",
+        "cyberpanel",
+        "ispconfig",
+        "phpmyadmin",
+        "x-jenkins",
+        "gitlab",
+        "grafana",
+        "kibana",
+        "cockpit",
+        "portainer",
+        "wordpress",
+        "drupal",
+        "x-redirect-by",
+        "x-generator",
+    )
+    if any(token in blob for token in tokens):
+        return True
+    return bool(cms.name and any("header" in m for hit in cms.hits for m in hit.matches))
+
+
+def _is_generic_login(html: HTMLAnalysis | None, cms: CMSResult, path: str, probe: ProbeResult) -> bool:
+    if cms.name and cms.confidence >= 20:
+        return False
+    title = (probe.title or (html.title if html else "") or "").lower()
+    if any(token in title for token in ADMIN_TITLE_HINTS):
+        return False
+    if html and html.has_password_form:
+        if "/admin" in path.lower() or "/wp-" in path.lower():
+            return False
+        return True
+    return False
+
+
+def _is_generic_public(probe: ProbeResult, html: HTMLAnalysis | None, path: str, cms: CMSResult) -> bool:
+    if cms.name:
+        return False
+    if path.rstrip("/") in ("", "/"):
+        if html and html.has_password_form:
+            return False
+        return True
+    if probe.status == 200 and html and not html.has_password_form and not html.admin_keyword:
+        return True
+    return False
+
+
+def _panel_type(cms: CMSResult, html: HTMLAnalysis | None, path: str, probe: ProbeResult) -> str:
+    if cms.panel_type:
+        mapping = {
+            "wordpress": PanelType.WORDPRESS_ADMIN.value,
+            "joomla": PanelType.JOOMLA_ADMIN.value,
+            "drupal": PanelType.DRUPAL_ADMIN.value,
+            "magento": PanelType.MAGENTO_ADMIN.value,
+            "prestashop": PanelType.PRESTASHOP_ADMIN.value,
+            "opencart": PanelType.OPENCART_ADMIN.value,
+            "cpanel": PanelType.CPANEL.value,
+            "plesk": PanelType.PLESK.value,
+            "directadmin": PanelType.DIRECTADMIN.value,
+            "webmin": PanelType.WEBMIN.value,
+            "cockpit": PanelType.COCKPIT.value,
+            "phpmyadmin": PanelType.PHPMYADMIN.value,
+            "adminer": PanelType.ADMINER.value,
+            "roundcube": PanelType.ROUNDCUBE.value,
+            "grafana": PanelType.GRAFANA.value,
+            "kibana": PanelType.KIBANA.value,
+            "jenkins": PanelType.JENKINS.value,
+            "gitlab": PanelType.GITLAB.value,
+            "portainer": PanelType.PORTAINER.value,
+            "hestia": PanelType.HESTIA.value,
+            "vesta": PanelType.HESTIA.value,
+            "cyberpanel": PanelType.CYBERPANEL.value,
+            "ispconfig": PanelType.ISPCONFIG.value,
+            "virtualmin": PanelType.VIRTUALMIN.value,
+            "aapanel": PanelType.AAPANEL.value,
+            "cwp": PanelType.CWP.value,
+            "ghost": PanelType.GHOST_ADMIN.value,
+            "laravel": PanelType.LARAVEL_ADMIN.value,
+            "django": PanelType.DJANGO_ADMIN.value,
+            "aspnet": PanelType.ASPNET_ADMIN.value,
+        }
+        return mapping.get(cms.name.lower(), cms.panel_type)
+    lower = path.lower()
+    title = (probe.title or (html.title if html else "") or "").lower()
+    if "dashboard" in lower or "dashboard" in title:
+        return PanelType.DASHBOARD.value
+    if any(x in lower for x in ("/manage", "/management", "/control")):
+        return PanelType.MANAGEMENT_PORTAL.value
+    if html and html.has_password_form:
+        if any(x in lower for x in ("/admin", "/backend", "/panel", "/console")):
+            return PanelType.GENERIC_ADMIN.value
+        return PanelType.GENERIC_LOGIN.value
+    if any(x in lower for x in ("/admin", "/backend", "/panel", "/console")):
+        return PanelType.GENERIC_ADMIN.value
+    return PanelType.UNKNOWN.value
