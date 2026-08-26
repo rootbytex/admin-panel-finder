@@ -14,6 +14,33 @@ from .wordlists import load_subdomain_wordlist
 
 log = logging.getLogger("adminfinder.dns")
 
+# Termux / some Android images have no /etc/resolv.conf.
+_FALLBACK_NAMESERVERS = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
+
+
+def make_resolver(*, lifetime: float = 2.0, use_cache: bool = False):
+    """Build a dnspython resolver. Falls back to public DNS when resolv.conf is missing."""
+    import dns.resolver
+
+    resolver = None
+    try:
+        resolver = dns.resolver.Resolver(configure=True)
+        if not list(getattr(resolver, "nameservers", None) or []):
+            resolver = None
+    except Exception:
+        resolver = None
+    if resolver is None:
+        resolver = dns.resolver.Resolver(configure=False)
+        resolver.nameservers = list(_FALLBACK_NAMESERVERS)
+    resolver.lifetime = lifetime
+    resolver.timeout = min(lifetime, 2.0)
+    if use_cache:
+        try:
+            resolver.cache = dns.resolver.Cache()
+        except Exception:
+            pass
+    return resolver
+
 
 def _random_label(prefix: str = "__aegis_") -> str:
     suffix = "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(12))
@@ -61,15 +88,7 @@ class DNSDiscovery:
         resolver = getattr(self._local, "resolver", None)
         if resolver is not None:
             return resolver
-        import dns.resolver
-
-        resolver = dns.resolver.Resolver(configure=True)
-        resolver.lifetime = self._lifetime
-        resolver.timeout = self._lifetime
-        try:
-            resolver.cache = dns.resolver.Cache()
-        except Exception:
-            pass
+        resolver = make_resolver(lifetime=self._lifetime, use_cache=True)
         self._local.resolver = resolver
         return resolver
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ipaddress
+import socket
 from functools import lru_cache
 
+from .dns_engine import make_resolver
 from .scope import normalize_domain
 
 _BLOCKED_TLD = frozenset({"local", "invalid", "localhost", "onion", "i2p"})
@@ -54,28 +56,32 @@ def domain_resolves(host: str) -> bool:
     host = (host or "").strip().lower().rstrip(".")
     if not host:
         return False
+    names = (host, f"www.{host}")
     try:
         import dns.exception
         import dns.resolver
+
+        resolver = make_resolver(lifetime=2.0)
+        for name in names:
+            for rdtype in ("A", "AAAA"):
+                try:
+                    answer = resolver.resolve(name, rdtype, lifetime=2.0)
+                    if answer:
+                        return True
+                except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+                    continue
+                except dns.exception.DNSException:
+                    continue
+                except Exception:
+                    continue
     except Exception:
-        return False
-    resolver = dns.resolver.Resolver(configure=True)
-    resolver.lifetime = 2.0
-    resolver.timeout = 2.0
-    names = (host, f"www.{host}")
-    types = ("A", "AAAA")
+        pass
     for name in names:
-        for rdtype in types:
-            try:
-                answer = resolver.resolve(name, rdtype, lifetime=2.0)
-                if answer:
-                    return True
-            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
-                continue
-            except dns.exception.DNSException:
-                continue
-            except Exception:
-                continue
+        try:
+            if socket.getaddrinfo(name, None):
+                return True
+        except OSError:
+            continue
     return False
 
 
