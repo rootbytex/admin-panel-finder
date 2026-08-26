@@ -8,7 +8,7 @@
 
 Authorized **admin / login / CMS panel finder** for bug-bounty and pentest work. Discovers admin, login, WordPress, cPanel, Plesk, webmail and similar surfaces on an in-scope domain using DNS plus safe **GET/HEAD** only.
 
-Works on **Windows**, **Linux**, and **macOS** (Python 3.10+). ASCII TUI so Windows `cmd.exe` does not print garbage.
+Works on **Windows**, **Linux**, **Termux**, and **macOS** (Python 3.10+). ASCII TUI so Windows `cmd.exe` does not print garbage.
 
 It is not an exploit framework. It does not brute-force credentials, spray passwords, bypass auth, or send exploits.
 
