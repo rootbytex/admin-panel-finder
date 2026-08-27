@@ -1,0 +1,12 @@
+# Laravel Nova / Horizon / Filament / Telescope only.
+/horizon
+/horizon/login
+/horizon/dashboard
+/nova
+/nova/login
+/filament
+/filament/login
+/telescope
+/telescope/requests
+/livewire/livewire.js
+/livewire/update

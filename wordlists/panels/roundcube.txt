@@ -1,0 +1,7 @@
+# Roundcube webmail only.
+/roundcube
+/roundcube/?_task=login
+/webmail/roundcube
+/mail/index.php
+/squirrelmail
+/horde/login.php

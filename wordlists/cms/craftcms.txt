@@ -1,0 +1,6 @@
+# Craft CMS control panel only.
+/cpresources
+/craft/login
+/index.php?p=admin
+/index.php?p=admin/login
+/admin/entries

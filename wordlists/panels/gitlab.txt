@@ -1,0 +1,7 @@
+# GitLab sign-in and admin area only.
+/users/sign_in
+/users/sign_in.md
+/users/password/new
+/admin/users
+/admin/dashboard
+/-/profile

@@ -1,0 +1,6 @@
+# 1C-Bitrix admin only.
+/bitrix/admin
+/bitrix/admin/index.php
+/bitrix/admin/login.php
+/bitrix/tools
+/bitrix/components

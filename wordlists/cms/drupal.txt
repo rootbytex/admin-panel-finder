@@ -1,0 +1,11 @@
+# Drupal-only paths.
+/user/password
+/user/reset
+/admin/config
+/admin/content
+/admin/people
+/admin/modules
+/core/install.php
+/?q=user/login
+/?q=admin/config
+/index.php?q=user/login

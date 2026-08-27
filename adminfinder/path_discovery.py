@@ -4,8 +4,9 @@ from urllib.parse import urljoin
 
 from .cms import CMSDetector, CMSResult
 from .constants import GENERIC_ADMIN_PATHS
+from .framework_paths import expand_framework_paths, infer_prefixes
 from .models import ProbeResult
-from .wordlists import load_admin_paths, normalize_path
+from .wordlists import load_admin_paths, load_family_paths, normalize_path
 
 
 PRIORITY_PATH_HINTS = (
@@ -16,6 +17,8 @@ PRIORITY_PATH_HINTS = (
     "/cpanel",
     "/webmail",
     "/owa",
+    "/index.php/admin",
+    "/index.php/login",
     "/admin/login",
     "/user/login",
     "/account/login",
@@ -40,26 +43,51 @@ class PathDiscovery:
     def __init__(self) -> None:
         self.generic = load_admin_paths()
         self.cms = CMSDetector()
+        self.sources: dict[str, str] = {}
 
-    def paths_for(self, cms: CMSResult | None, extra: list[str] | None = None) -> list[str]:
+    def source_of(self, path: str) -> str:
+        key = (normalize_path(path).rstrip("/") or "/").lower()
+        return self.sources.get(key, "wordlist")
+
+    def paths_for(
+        self,
+        cms: CMSResult | None,
+        extra: list[str] | None = None,
+        *,
+        html_paths: list[str] | None = None,
+        framework_detection: bool = True,
+    ) -> list[str]:
         ordered: list[str] = []
         seen: set[str] = set()
 
-        def add(path: str) -> None:
+        def add(path: str, source: str) -> None:
             normalized = normalize_path(path)
             key = (normalized.rstrip("/") or "/").lower()
             if not normalized or key in seen:
                 return
             seen.add(key)
             ordered.append(normalized)
+            self.sources[key] = source
 
         if cms and cms.admin_paths:
             for path in cms.admin_paths:
-                add(path)
+                add(path, "cms")
+        if cms and cms.name:
+            for path in load_family_paths(cms.name):
+                add(path, "cms")
+            if framework_detection:
+                prefixes = infer_prefixes(html_paths)
+                for path in expand_framework_paths(cms.name, extra_prefixes=prefixes):
+                    add(path, "framework")
+        elif framework_detection:
+            prefixes = infer_prefixes(html_paths)
+            if prefixes:
+                for path in expand_framework_paths("codeigniter", extra_prefixes=prefixes):
+                    add(path, "framework")
         for path in extra or []:
-            add(path)
+            add(path, "discovery")
         for path in self.generic or GENERIC_ADMIN_PATHS:
-            add(path)
+            add(path, "wordlist")
         return prioritize_paths(ordered)
 
     def should_probe_cms_family(self, cms: CMSResult, family: str) -> bool:

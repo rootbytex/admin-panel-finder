@@ -24,6 +24,8 @@ from .constants import (
 )
 from .correlation import CorrelationEngine
 from .dns_engine import DNSDiscovery
+from .endpoint_discovery import EndpointDiscovery
+from .favicon import FaviconFingerprinter, icon_url_from
 from .html_analyzer import HTMLAnalysis, HTMLAnalyzer
 from .http_engine import HTTPProbe, signature_key
 from .js_analyzer import JSAnalyzer
@@ -44,7 +46,8 @@ from .progress import LiveDisplay
 from .rate_limit import HostLimiter, RateLimiter
 from .redirect import RedirectAnalyzer, canonical_host_redirect, follow_in_scope
 from .scope import ScopeEngine, normalize_hostname
-from .util import canonical_url, header_get, hostname_from_url, origin_url, scan_key, sha256_bytes
+from .search_discovery import fetch_search_paths
+from .util import canonical_url, header_get, hostname_from_url, origin_url, scan_key
 
 log = logging.getLogger("adminfinder.scanner")
 
@@ -102,7 +105,9 @@ class Scanner:
         self.cms = CMSDetector()
         self.soft404 = Soft404Detector()
         self.redirects = RedirectAnalyzer(self.scope)
-        self.correlate = CorrelationEngine()
+        self.correlate = CorrelationEngine(confidence_file=config.confidence_file)
+        self.favicons = FaviconFingerprinter()
+        self._search_paths: list[str] = []
         self._lock = threading.Lock()
         self._errors: list[str] = []
         self._findings: list[PanelFinding] = []
@@ -165,6 +170,14 @@ class Scanner:
                 passive.shutdown(wait=False, cancel_futures=True)
             hosts = dns.hosts
             self.live.phase(f"Kapsam ici host: {len(hosts)}")
+            if self.config.search_discovery:
+                try:
+                    self._search_paths = fetch_search_paths(root, self.scope, timeout=min(6.0, self.config.timeout + 3))
+                    if self._search_paths:
+                        self.live.phase(f"search-discovery path: {len(self._search_paths)}")
+                except Exception as extra:
+                    self._search_paths = []
+                    self.live.phase(f"search-discovery atlandi: {extra}")
             result.wildcard_detected = dns.wildcard_detected
             result.wildcard_ips = sorted(dns.wildcard_ips)
             result.axfr_success = dns.axfr_success
@@ -475,6 +488,24 @@ class Scanner:
         extra_hosts.extend(self._paths_to_hosts(js.urls, dns, source="js-url"))
 
         discovered_paths = list(js.paths)
+        endpoints = EndpointDiscovery(
+            self.scope,
+            max_candidates=max(8, self.config.js_max_candidates),
+            max_depth=max(0, self.config.discovery_depth),
+        )
+        endpoints.from_html(html, base.url)
+        endpoints.from_js(js)
+        if self.config.js_discovery and self.config.discovery_depth >= 1:
+            script_urls = endpoints.script_urls(html, base.url, limit=self.config.js_max_files)
+            for script in self.http.get_many(script_urls) if script_urls else []:
+                if script.error or not script.body_text:
+                    continue
+                extra_js = self.js.extract(script.body_text, base_url=base.url)
+                endpoints.from_js(extra_js)
+                discovered_paths.extend(extra_js.paths)
+        discovered_paths.extend(endpoints.candidates())
+        if self._search_paths:
+            discovered_paths.extend(self._search_paths)
         if self._wayback_paths:
             discovered_paths.extend(self._wayback_paths)
         if self._want_robots(host):
@@ -488,7 +519,12 @@ class Scanner:
 
         cms = self.cms.detect(base, html=html, favicon_hash=favicon_hash, asset_paths=asset_paths)
         cms = self._merge_cms_from_headers(base, cms)
-        path_list = self.paths.paths_for(cms, extra=discovered_paths)
+        path_list = self.paths.paths_for(
+            cms,
+            extra=discovered_paths,
+            html_paths=list(html.links) + list(html.scripts) + discovered_paths,
+            framework_detection=self.config.framework_detection,
+        )
 
         self._consider_finding(
             base,
@@ -537,6 +573,7 @@ class Scanner:
                         favicon_hash=favicon_hash,
                         favicon_hit=favicon_hit,
                         asset_paths=asset_paths,
+                        discovery_source=self.paths.source_of(path),
                     )
                 except Exception as extra_exc:
                     self._error(f"{origin} path: {extra_exc}")
@@ -553,6 +590,7 @@ class Scanner:
         favicon_hash: Optional[str],
         favicon_hit: bool,
         asset_paths: list[str],
+        discovery_source: str = "wordlist",
     ) -> str:
         hops = [probe]
         if probe.error == "duplicate":
@@ -595,6 +633,7 @@ class Scanner:
             favicon_hit=favicon_hit,
             known_path=True,
             admin_redirect=admin_redirect,
+            discovery_source=discovery_source,
         )
         return "hit"
 
@@ -609,6 +648,7 @@ class Scanner:
         favicon_hit: bool,
         known_path: bool,
         admin_redirect: bool = False,
+        discovery_source: str = "wordlist",
     ) -> None:
         if probe.status is None:
             return
@@ -630,6 +670,7 @@ class Scanner:
         )
         if finding is None:
             return
+        finding.discovery_source = discovery_source
         with self._lock:
             self._findings.append(finding)
         self.live.finding(finding)
@@ -671,14 +712,18 @@ class Scanner:
     def _assets(self, base: ProbeResult, html: HTMLAnalysis) -> tuple[Optional[str], bool, list[str]]:
         paths = list(html.scripts) + list(html.stylesheets) + list(html.links)
         icon_href = html.icon_href or "/favicon.ico"
-        icon_url = urljoin(base.url, icon_href)
+        icon_url = icon_url_from(base.url, icon_href)
         host = hostname_from_url(icon_url)
         favicon_hash = None
         hit = False
-        if icon_href != "/favicon.ico" and host and self.scope.contains(host):
-            icon = self.http.get(icon_url)
-            if icon.body:
-                favicon_hash = sha256_bytes(icon.body)
+        if self.config.favicon_fingerprint and host and self.scope.contains(host):
+            try:
+                digest, match = self.favicons.fetch(self.http, icon_url)
+            except Exception:
+                digest, match = None, None
+            favicon_hash = digest
+            if match is not None:
+                hit = True
         asset_blob = " ".join(paths).lower()
         hints = (
             "wp-content",

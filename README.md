@@ -2,30 +2,33 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![GitHub](https://img.shields.io/badge/github-rootbytex%2Fadmin--panel-finder-181717.svg)](https://github.com/rootbytex/admin-panel-finder)
+[![GitHub stars](https://img.shields.io/github/stars/rootbytex/admin-panel-finder?style=social)](https://github.com/rootbytex/admin-panel-finder)
+[![Authorized recon](https://img.shields.io/badge/use-authorized%20targets%20only-red.svg)](SECURITY.md)
 
-**Owner:** [rootbytex](https://github.com/rootbytex)
+**Admin Panel Finder** — free **admin panel finder**, **login page finder**, **WordPress admin finder**, **cPanel finder**, **Plesk finder**, and **CMS login scanner** for authorized bug bounty and pentest recon.
 
-Authorized **admin / login / CMS panel finder** for bug-bounty and pentest work. Discovers admin, login, WordPress, cPanel, Plesk, webmail and similar surfaces on an in-scope domain using DNS plus safe **GET/HEAD** only.
+Discover **admin panels**, **login panels**, **wp-admin**, **wp-login.php**, **Joomla administrator**, **Drupal user/login**, **phpMyAdmin**, **Webmin**, **Grafana**, **Jenkins**, and **GitLab** on an **in-scope** domain using DNS plus safe **GET/HEAD** only.
 
-Works on **Windows**, **Linux**, **Termux**, and **macOS** (Python 3.10+). ASCII TUI so Windows `cmd.exe` does not print garbage.
+**Owner:** [rootbytex](https://github.com/rootbytex)  
+**Repository:** [github.com/rootbytex/admin-panel-finder](https://github.com/rootbytex/admin-panel-finder)
 
-It is not an exploit framework. It does not brute-force credentials, spray passwords, bypass auth, or send exploits.
+Works on **Windows**, **Linux**, **Termux**, and **macOS** (Python 3.10+). ASCII TUI so Windows `cmd.exe` stays readable.
+
+Not an exploit framework. No password brute-force, no credential stuffing, no 403 bypass, no payloads.
 
 ## Authorized use only
 
-Run only against assets you own or that a written engagement puts in scope.
+Run only against systems you own or that a written engagement puts in scope.
 
-Out-of-scope hostnames are recorded and **not** probed.
+Out-of-scope hosts are logged and **never** probed. Search-engine hits are **candidates only**.
 
-## Features
+## Why this admin panel finder
 
-- DNS wordlist discovery (`wordlists/subdomains.txt`), `www`, optional crt.sh
-- Hosting control-panel ports on every host (cPanel/WHM, Plesk, DirectAdmin, Webmin, Hestia, CyberPanel, …)
-- Path discovery (`wordlists/admin_paths.txt`) with CMS-adaptive extra paths
-- Soft-404 filtering, HTML/JS hints, confidence scoring
-- Live HUD (disable with `--plain` / `ADMINFINDER_PLAIN`)
-- Reports under `results/<domain>/`
+- Framework-aware paths: if `/admin` is 404, still try `/index.php/admin` when CodeIgniter is detected
+- Login-form and favicon fingerprinting with evidence, not status-code-only guesses
+- Unique CMS / panel / framework wordlists (no copy-paste duplicates)
+- First launch: full banner, then **language** (Türkçe / English). Change it later in Settings
+- Menu item **Clean upgrade**: when a clean release is on GitHub it installs itself — you do not babysit git
 
 ## Install
 
@@ -33,6 +36,7 @@ Out-of-scope hostnames are recorded and **not** probed.
 git clone https://github.com/rootbytex/admin-panel-finder.git
 cd admin-panel-finder
 pip install -r requirements.txt
+python main.py
 ```
 
 ## Usage
@@ -41,26 +45,16 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Menu:
+First screen shows the **ADMIN FINDER** banner, then language. Main menu:
 
 ```text
-  [1]  Tarama baslat
-  [2]  Sonuclari goruntule
-  [3]  Komut ayarlari
-  [0]  Cikis
+  [1]  Start scan
+  [2]  View results
+  [3]  Scan settings
+  [4]  Clean upgrade (GitHub)
+  [5]  Language
+  [0]  Exit
 ```
-
-**[1] Tarama baslat** asks for the domain (speed lives under **[3]**):
-
-```text
-  ornek: example.com   site.com   universite.edu.tr
-  target: example.com
-```
-
-Accepted: `example.com`, `https://www.example.com/about`, `universite.edu.tr`  
-Rejected: numbers, IPs, names without a TLD (`instagram`), names with no DNS A/AAAA.
-
-**[3] Komut ayarlari** stores speed (`normal` / `hizli` / `dikkatli`), verbose, resume, admin-only hosts, skip CDN. Saved to `config/user_settings.json` (local, not committed).
 
 Direct scan:
 
@@ -71,46 +65,44 @@ python main.py example.com -v
 python main.py --help
 ```
 
-Useful flags:
-
 | Flag | Meaning |
 | --- | --- |
-| `--plain` / `-q` | No animated TUI (CI / logs) |
+| `--plain` / `-q` | No animated TUI |
 | `--json` | Findings JSON on stdout |
-| `--full-ports` | Also probe extra high-value ports (Grafana, Jenkins, …) |
-| `--resume` | Skip hosts already in `results/<domain>/state.json` |
-| `--only-admin-hosts` | Apex / www plus admin-like hostnames |
-| `--exclude-cdn` | Skip cdn / static / img hosts |
-| `--no-ct` / `--no-wayback` | Disable crt.sh or Wayback path discovery |
+| `--full-ports` | Extra high-value ports |
+| `--resume` | Skip finished hosts |
+| `--only-admin-hosts` | Apex / www plus admin-like names |
+| `--exclude-cdn` | Skip cdn / static / img |
+| `--no-ct` / `--no-wayback` | Disable crt.sh or Wayback |
+| `--framework-detection` | CMS/framework extra paths (default on) |
+| `--favicon-fingerprint` | Favicon hash match (default on) |
+| `--search-discovery` | Search-engine candidate discovery |
+| `--js-discovery` | HTML/JS endpoint discovery (default on) |
+| `--scan-history` | Compare with previous scan |
+| `--compare FILE` | Compare against a JSON report |
+| `--confidence FILE` | Custom scoring weights |
+| `--rate` / `--rate-limit` | Requests per second |
+| `--language tr\|en` | UI language |
 
-Path brute does not stop on consecutive soft-404s. HTTPS is preferred; if the apex 301s to `www`, paths run on `www`.
-
-## Layout
+## Wordlists
 
 ```text
-main.py              entry point
-adminfinder/         scanner package
-wordlists/           subdomains.txt, admin_paths.txt
-config/              cms.json, panels.json, fingerprints.json
-requirements.txt
-LICENSE
+wordlists/admin_paths.txt     generic admin/login paths
+wordlists/cms/                WordPress, Joomla, Drupal, Magento, …
+wordlists/frameworks/         Laravel, CodeIgniter, Django, Flask
+wordlists/panels/             cPanel, Plesk, Webmin, phpMyAdmin, …
+wordlists/subdomains.txt      DNS labels
 ```
+
+Each family file holds **product-specific** paths only. Shared `/admin` and `/login` stay in the generic list.
 
 ## Reports
 
-Written under `results/<domain>/`:
+Under `results/<domain>/`: `admin_panels.json`, `report.html`, `scan_comparison.json`, `all.txt`, status splits, `summary.json`.
 
-| File | Contents |
-| --- | --- |
-| `admin_panels.txt` / `.json` / `.csv` | Findings |
-| `report.html` | HTML report |
-| `all.txt` | Every request |
-| `200.txt`, `403.txt`, `SOFT404.txt`, … | Split by status |
-| `discovered_hosts.txt` | In-scope hosts including subdomains |
-| `open_services.txt` | Open ports / services |
-| `out_of_scope.txt` | Discovered out of scope |
-| `summary.json` | Scan summary |
-| `errors.log` | Warnings and errors |
+## GitHub topics
+
+`admin-panel-finder` · `login-finder` · `wordpress-admin-finder` · `cpanel-finder` · `plesk` · `phpmyadmin` · `bug-bounty` · `pentest-tools` · `recon` · `osint` · `web-security` · `cms-detection` · `authorized-scanning`
 
 ## License
 

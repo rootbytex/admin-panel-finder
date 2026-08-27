@@ -1,0 +1,6 @@
+# CyberPanel API/UI only.
+/base/login
+/dataBases/createDatabase
+/websites/createWebsite
+/verifyLogin
+/api/verifyLogin

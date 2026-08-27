@@ -84,29 +84,91 @@ def normalize_path(path: str) -> str:
     return value
 
 
-def load_admin_paths(extra_path: str | None = None) -> list[str]:
+def _dedupe_paths(items: list[str]) -> list[str]:
     paths: list[str] = []
     seen: set[str] = set()
-    for item in GENERIC_ADMIN_PATHS:
+    for item in items:
         normalized = normalize_path(item)
+        if not normalized:
+            continue
         key = (normalized.rstrip("/") or "/").lower()
-        if key not in seen:
-            seen.add(key)
-            paths.append(normalized)
-    for item in _read_lines(wordlist_dir() / "admin_paths.txt"):
-        normalized = normalize_path(item)
-        key = (normalized.rstrip("/") or "/").lower()
-        if normalized and key not in seen:
-            seen.add(key)
-            paths.append(normalized)
-    if extra_path:
-        for item in _read_lines(Path(extra_path)):
-            normalized = normalize_path(item)
-            key = (normalized.rstrip("/") or "/").lower()
-            if normalized and key not in seen:
-                seen.add(key)
-                paths.append(normalized)
+        if key in seen:
+            continue
+        seen.add(key)
+        paths.append(normalized)
     return paths
+
+
+def _read_dir_paths(folder: Path) -> list[str]:
+    if not folder.is_dir():
+        return []
+    lines: list[str] = []
+    for path in sorted(folder.glob("*.txt")):
+        lines.extend(_read_lines(path))
+    return lines
+
+
+FAMILY_ALIASES = {
+    "wordpress": "cms/wordpress.txt",
+    "joomla": "cms/joomla.txt",
+    "drupal": "cms/drupal.txt",
+    "magento": "cms/magento.txt",
+    "prestashop": "cms/prestashop.txt",
+    "opencart": "cms/opencart.txt",
+    "ghost": "cms/ghost.txt",
+    "typo3": "cms/typo3.txt",
+    "umbraco": "cms/umbraco.txt",
+    "bitrix": "cms/bitrix.txt",
+    "craftcms": "cms/craftcms.txt",
+    "laravel": "frameworks/laravel.txt",
+    "codeigniter": "frameworks/codeigniter.txt",
+    "django": "frameworks/django.txt",
+    "flask": "frameworks/flask.txt",
+    "cpanel": "panels/cpanel.txt",
+    "plesk": "panels/plesk.txt",
+    "webmin": "panels/webmin.txt",
+    "directadmin": "panels/directadmin.txt",
+    "phpmyadmin": "panels/phpmyadmin.txt",
+    "grafana": "panels/grafana.txt",
+    "jenkins": "panels/jenkins.txt",
+    "gitlab": "panels/gitlab.txt",
+    "hestia": "panels/hestia.txt",
+    "cyberpanel": "panels/cyberpanel.txt",
+    "roundcube": "panels/roundcube.txt",
+    "cockpit": "panels/cockpit.txt",
+    "portainer": "panels/portainer.txt",
+    "aapanel": "panels/aapanel.txt",
+    "ispconfig": "panels/ispconfig.txt",
+}
+
+
+def load_family_paths(name: str) -> list[str]:
+    key = (name or "").strip().lower()
+    rel = FAMILY_ALIASES.get(key)
+    if not rel:
+        return []
+    generic_keys = {
+        (normalize_path(item).rstrip("/") or "/").lower() for item in load_admin_paths()
+    }
+    unique: list[str] = []
+    seen: set[str] = set()
+    for item in _read_lines(wordlist_dir() / rel):
+        normalized = normalize_path(item)
+        path_key = (normalized.rstrip("/") or "/").lower()
+        if not normalized or path_key in seen or path_key in generic_keys:
+            continue
+        seen.add(path_key)
+        unique.append(normalized)
+    return unique
+
+
+def load_admin_paths(extra_path: str | None = None) -> list[str]:
+    items: list[str] = list(GENERIC_ADMIN_PATHS)
+    items.extend(_read_lines(wordlist_dir() / "admin_paths.txt"))
+    items.extend(_read_dir_paths(wordlist_dir() / "generic"))
+    if extra_path:
+        items.extend(_read_lines(Path(extra_path)))
+    return _dedupe_paths(items)
 
 
 @lru_cache(maxsize=8)

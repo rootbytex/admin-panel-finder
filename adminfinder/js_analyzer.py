@@ -18,10 +18,15 @@ PATH_HINTS = (
     "/wp-login",
     "/administrator",
     "/manage",
+    "/management",
     "/backend",
     "/panel",
     "/signin",
     "/graphql",
+    "/control",
+    "/cp",
+    "/index.php/admin",
+    "/index.php/login",
 )
 
 ABS_URL_RE = re.compile(r"""https?://[^\s"'<>]+""", re.I)

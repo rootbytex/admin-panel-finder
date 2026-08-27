@@ -1,0 +1,5 @@
+# Portainer Docker UI.
+/#!/auth
+/api/auth
+/api/status
+/api/users/admin/check

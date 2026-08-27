@@ -93,6 +93,7 @@ def play_intro(*, stream: TextIO | None = None, animated: bool = True) -> None:
 
 
 def ask_target(existing: str = "", *, resolve: bool = True) -> str:
+    from .i18n import t
     from .target import validate_target
     from .wordlists import load_subdomain_wordlist
 
@@ -102,8 +103,8 @@ def ask_target(existing: str = "", *, resolve: bool = True) -> str:
             return domain
         print(f"  {err}")
         return ""
-    print("  ornekteki gibi: example.com")
-    print("  0 = menu")
+    print(f"  {t('target.example')}")
+    print(f"  {t('target.zero')}")
     while True:
         try:
             sys.stdout.write("  target: ")
@@ -116,7 +117,7 @@ def ask_target(existing: str = "", *, resolve: bool = True) -> str:
         domain, err = validate_target(raw, resolve=resolve)
         if not err:
             n_sub = len(load_subdomain_wordlist())
-            print(f"  hedef: {domain}  |  alt alan adi taramasi acik ({n_sub} etiket)")
+            print(f"  {t('target.ok', domain=domain, n=n_sub)}")
             return domain
         print(f"  {err}")
 
@@ -131,6 +132,8 @@ def ask_line(prompt: str) -> str:
 
 
 def show_menu(*, stream: TextIO | None = None, summary: str = "") -> None:
+    from .i18n import t
+
     if stream is None:
         clear_screen()
     print_banner(stream=stream, compact=False)
@@ -141,14 +144,16 @@ def show_menu(*, stream: TextIO | None = None, summary: str = "") -> None:
     br = Style.BRIGHT if stream is None else ""
     dim = Style.DIM if stream is None else ""
     out.write("\n")
-    out.write(f"    {cya}{br}[1]{rst}  Tarama baslat\n")
-    out.write(f"    {cya}{br}[2]{rst}  Sonuclari goruntule\n")
-    out.write(f"    {cya}{br}[3]{rst}  Komut ayarlari\n")
-    out.write(f"    {dim}[0]{rst}  Cikis\n")
+    out.write(f"    {cya}{br}[1]{rst}  {t('menu.scan')}\n")
+    out.write(f"    {cya}{br}[2]{rst}  {t('menu.results')}\n")
+    out.write(f"    {cya}{br}[3]{rst}  {t('menu.settings')}\n")
+    out.write(f"    {cya}{br}[4]{rst}  {t('menu.upgrade')}\n")
+    out.write(f"    {cya}{br}[5]{rst}  {t('menu.language')}\n")
+    out.write(f"    {dim}[0]{rst}  {t('menu.exit')}\n")
     out.write("\n")
     if summary:
-        out.write(f"  {dim}ayar{rst}  {summary}\n")
-    out.write(f"  {mag}{br}secim{rst}  (1/2/3/0): ")
+        out.write(f"  {dim}{t('menu.settings_summary')}{rst}  {summary}\n")
+    out.write(f"  {mag}{br}{t('menu.prompt')}{rst}  (1/2/3/4/5/0): ")
     out.flush()
 
 

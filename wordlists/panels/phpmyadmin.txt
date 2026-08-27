@@ -1,0 +1,9 @@
+# phpMyAdmin branded variants only.
+/phpMyAdmin
+/pma
+/mysqladmin
+/dbadmin
+/sqladmin
+/myadmin
+/phpMyAdmin-latest
+/php-my-admin

@@ -1,0 +1,5 @@
+# Ghost CMS only.
+/ghost/#/signin
+/ghost/#/setup
+/ghost/api/admin
+/ghost/api/v3/admin

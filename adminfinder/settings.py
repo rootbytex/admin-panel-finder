@@ -29,6 +29,14 @@ DEFAULTS: dict[str, Any] = {
     "ct": True,
     "wayback": True,
     "scope_file": "",
+    "language": "tr",
+    "framework_detection": True,
+    "favicon_fingerprint": True,
+    "search_discovery": False,
+    "js_discovery": True,
+    "scan_history": True,
+    "confidence_file": "",
+    "compare_path": "",
 }
 
 _CLI_TO_KEY: dict[str, str] = {
@@ -52,6 +60,20 @@ _CLI_TO_KEY: dict[str, str] = {
     "--no-ct": "ct",
     "--no-wayback": "wayback",
     "--scope": "scope_file",
+    "--language": "language",
+    "--framework-detection": "framework_detection",
+    "--no-framework-detection": "framework_detection",
+    "--favicon-fingerprint": "favicon_fingerprint",
+    "--no-favicon-fingerprint": "favicon_fingerprint",
+    "--search-discovery": "search_discovery",
+    "--no-search-discovery": "search_discovery",
+    "--js-discovery": "js_discovery",
+    "--no-js-discovery": "js_discovery",
+    "--scan-history": "scan_history",
+    "--no-scan-history": "scan_history",
+    "--compare": "compare_path",
+    "--confidence": "confidence_file",
+    "--rate-limit": "rate",
 }
 
 SPEED_PROFILES: dict[str, dict[str, Any]] = {
@@ -69,10 +91,13 @@ _PROFILE_HINT = {
 
 SIMPLE_SPECS: tuple[dict[str, Any], ...] = (
     {"key": "_speed", "label": "hiz", "kind": "profile", "hint": "normal / hizli / dikkatli"},
+    {"key": "language", "label": "dil", "kind": "lang", "hint": "tr / en"},
     {"key": "verbose", "label": "detayli log", "kind": "bool", "hint": "her HTTP istegini yaz"},
     {"key": "resume", "label": "kalan yerden", "kind": "bool", "hint": "biten hostlari atla"},
     {"key": "only_admin_hosts", "label": "sadece admin host", "kind": "bool", "hint": "apex/www + admin*"},
     {"key": "exclude_cdn", "label": "cdn atla", "kind": "bool", "hint": "cdn/static/img"},
+    {"key": "search_discovery", "label": "search-discovery", "kind": "bool", "hint": "aday URL (kapsam ici)"},
+    {"key": "js_discovery", "label": "js-discovery", "kind": "bool", "hint": "HTML/JS path kesfi"},
 )
 
 SPECS: tuple[dict[str, Any], ...] = (
@@ -84,6 +109,10 @@ SPECS: tuple[dict[str, Any], ...] = (
     {"key": "full_ports", "label": "full-ports", "kind": "bool", "cli": "--full-ports", "hint": "ekstra portlar (Grafana/Jenkins)"},
     {"key": "ct", "label": "crt.sh", "kind": "bool", "cli": "--no-ct", "hint": "sertifika seffafligi"},
     {"key": "wayback", "label": "wayback", "kind": "bool", "cli": "--no-wayback", "hint": "Wayback path kesfi"},
+    {"key": "framework_detection", "label": "framework-detection", "kind": "bool", "cli": "--framework-detection", "hint": "CMS/framework path"},
+    {"key": "favicon_fingerprint", "label": "favicon-fingerprint", "kind": "bool", "cli": "--favicon-fingerprint", "hint": "favicon hash eslesmesi"},
+    {"key": "scan_history", "label": "scan-history", "kind": "bool", "cli": "--scan-history", "hint": "NEW/CHANGED/REMOVED"},
+    {"key": "confidence_file", "label": "confidence", "kind": "str", "cli": "--confidence", "hint": "skor JSON"},
     {"key": "proxy", "label": "proxy", "kind": "str", "cli": "--proxy", "hint": "http://127.0.0.1:8080"},
     {"key": "time_limit", "label": "time-limit", "kind": "float", "cli": "--time-limit", "hint": "0 = limitsiz"},
     {"key": "max_hosts", "label": "max-hosts", "kind": "int", "cli": "--max-hosts", "hint": "0 = hepsi"},
@@ -91,6 +120,27 @@ SPECS: tuple[dict[str, Any], ...] = (
     {"key": "scope_file", "label": "scope dosyasi", "kind": "str", "cli": "--scope", "hint": "scope.txt yolu"},
     {"key": "output", "label": "output klasoru", "kind": "str", "cli": "--output", "hint": "rapor kok klasoru"},
 )
+
+
+def language_initialized(path: str | None = None) -> bool:
+    target = path or settings_path()
+    if not os.path.isfile(target):
+        return False
+    try:
+        with open(target, encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(raw, dict) and "language" in raw
+
+
+def cycle_language(args: Any) -> str:
+    from .i18n import set_language
+
+    current = str(getattr(args, "language", "tr") or "tr").lower()
+    nxt = "en" if current == "tr" else "tr"
+    setattr(args, "language", set_language(nxt))
+    return nxt
 
 
 def settings_path() -> str:
@@ -145,6 +195,8 @@ def cycle_speed_profile(args: Any) -> str:
 def format_value(key: str, value: Any) -> str:
     if key == "_speed":
         return str(value)
+    if key == "language":
+        return str(value or "tr")
     kind = _spec_kind(key)
     if kind == "bool":
         return _onoff(value)
@@ -190,6 +242,14 @@ def snapshot(args: Any) -> dict[str, Any]:
         "ct": bool(getattr(args, "ct", True)),
         "wayback": bool(getattr(args, "wayback", True)),
         "scope_file": str(getattr(args, "scope_file", None) or "").strip(),
+        "language": str(getattr(args, "language", None) or DEFAULTS["language"]).strip().lower() or "tr",
+        "framework_detection": bool(getattr(args, "framework_detection", True)),
+        "favicon_fingerprint": bool(getattr(args, "favicon_fingerprint", True)),
+        "search_discovery": bool(getattr(args, "search_discovery", False)),
+        "js_discovery": bool(getattr(args, "js_discovery", True)),
+        "scan_history": bool(getattr(args, "scan_history", True)),
+        "confidence_file": str(getattr(args, "confidence_file", None) or "").strip(),
+        "compare_path": str(getattr(args, "compare_path", None) or "").strip(),
     }
 
 
@@ -266,6 +326,8 @@ def apply_defaults(args: Any) -> None:
             setattr(args, key, None)
         elif key == "proxy":
             setattr(args, key, None)
+        elif key == "language":
+            setattr(args, key, "tr")
         else:
             setattr(args, key, value)
 
@@ -283,8 +345,15 @@ def apply_saved_settings(args: Any, argv: list[str] | None = None, path: str | N
             setattr(args, key, value or None)
         elif key == "exclude":
             setattr(args, key, list(value))
+        elif key in {"confidence_file", "compare_path"}:
+            setattr(args, key, value or None)
         else:
             setattr(args, key, value)
+    lang = getattr(args, "language", None)
+    if lang:
+        from .i18n import set_language
+
+        set_language(lang)
 
 
 def cli_overrides(argv: list[str]) -> set[str]:
@@ -300,6 +369,15 @@ def parse_input(spec: dict[str, Any], raw: str, current: Any) -> Any | None:
     text = (raw or "").strip()
     kind = spec["kind"]
     key = spec["key"]
+    if kind == "lang":
+        lowered = text.lower()
+        if lowered in {"en", "2", "english", "ingilizce"}:
+            return "en"
+        if lowered in {"tr", "1", "turkce", "turkish", "türkçe"}:
+            return "tr"
+        if lowered in {"", "t", "toggle"}:
+            return "en" if str(current).lower() == "tr" else "tr"
+        return None
     if kind == "bool":
         lowered = text.lower()
         if lowered in {"1", "on", "acik", "true", "yes", "e"}:
@@ -329,8 +407,14 @@ def apply_to_args(args: Any, key: str, value: Any) -> None:
         setattr(args, key, str(value or "").strip() or None)
     elif key == "proxy":
         setattr(args, key, str(value or "").strip() or None)
+    elif key in {"confidence_file", "compare_path"}:
+        setattr(args, key, str(value or "").strip() or None)
     elif key == "exclude":
         setattr(args, key, list(value or []))
+    elif key == "language":
+        from .i18n import set_language
+
+        setattr(args, key, set_language(str(value or "tr")))
     else:
         setattr(args, key, value)
 

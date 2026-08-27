@@ -136,9 +136,17 @@ LEVEL_COLOR = {
 
 
 class ReportEngine:
-    def __init__(self, output_dir: str, status_log: Optional[StatusLog] = None) -> None:
+    def __init__(
+        self,
+        output_dir: str,
+        status_log: Optional[StatusLog] = None,
+        previous_path: Optional[str] = None,
+        scan_history: bool = True,
+    ) -> None:
         self.output_dir = output_dir
         self.status_log = status_log
+        self.previous_path = previous_path
+        self.scan_history = scan_history
         colorama_init()
         os.makedirs(self.output_dir, exist_ok=True)
 
@@ -165,13 +173,22 @@ class ReportEngine:
             "summary": os.path.join(self.output_dir, "summary.json"),
         }
         visible = [f for f in result.findings if f.level != ConfidenceLevel.IGNORE.value]
+        previous: list = []
+        if self.scan_history:
+            from .history import load_findings
+
+            hist_path = self.previous_path or paths["admin_json"]
+            if os.path.isfile(hist_path):
+                previous = load_findings(hist_path)
         with open(paths["admin_txt"], "w", encoding="utf-8") as handle:
             for finding in visible:
                 handle.write(
                     f"[{finding.level}] {finding.url} [{finding.type}] "
-                    f"status={finding.status} confidence={finding.confidence}\n"
+                    f"status={finding.status} confidence={finding.confidence} "
+                    f"tech={finding.technology or finding.cms} source={finding.discovery_source}\n"
                 )
-                for item in finding.evidence:
+                details = finding.evidence_detail or finding.evidence
+                for item in details:
                     handle.write(f"  - {item}\n")
                 if finding.redirect_chain:
                     handle.write(f"  redirect: {' -> '.join(finding.redirect_chain)}\n")
@@ -204,6 +221,12 @@ class ReportEngine:
             for err in result.errors:
                 handle.write(f"{err}\n")
         summary = build_summary(result, visible)
+        if self.scan_history:
+            from .history import compare_scans, write_comparison
+
+            comparison = compare_scans(previous, visible)
+            paths["comparison"] = write_comparison(self.output_dir, comparison)
+            summary["comparison"] = comparison.get("counts") or {}
         _write_json(paths["summary"], summary)
         if self.status_log is not None:
             status_paths = self.status_log.finalize()
@@ -243,7 +266,21 @@ def _write_csv(path: str, findings: list[PanelFinding]) -> None:
     with open(path, "w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(
-            ["url", "status", "type", "confidence", "level", "cms", "title", "server", "waf"]
+            [
+                "url",
+                "status",
+                "type",
+                "technology",
+                "confidence",
+                "confidence_level",
+                "level",
+                "cms",
+                "title",
+                "server",
+                "waf",
+                "discovery_source",
+                "evidence",
+            ]
         )
         for item in findings:
             writer.writerow(
@@ -251,46 +288,89 @@ def _write_csv(path: str, findings: list[PanelFinding]) -> None:
                     item.url,
                     item.status or "",
                     item.type,
+                    item.technology or item.cms,
                     item.confidence,
+                    item.level,
                     item.level,
                     item.cms,
                     item.title,
                     item.server,
                     item.waf,
+                    item.discovery_source,
+                    "|".join(item.evidence),
                 ]
             )
 
 
 def _write_html(path: str, result: ScanResult, findings: list[PanelFinding]) -> None:
+    confirmed = sum(1 for i in findings if i.level in (ConfidenceLevel.CONFIRMED.value, ConfidenceLevel.HIGH.value) and i.status in (200, 201))
+    potential = sum(1 for i in findings if i.status in (200, 201, 401, 403) and i.level != ConfidenceLevel.IGNORE.value)
+    n401 = sum(1 for i in findings if i.status == 401)
+    n403 = sum(1 for i in findings if i.status == 403)
+    n404 = sum(1 for i in findings if i.status == 404)
+    high = sum(1 for i in findings if i.level in (ConfidenceLevel.CONFIRMED.value, ConfidenceLevel.HIGH.value))
+    medium = sum(1 for i in findings if i.level == ConfidenceLevel.MEDIUM.value)
+    low = sum(1 for i in findings if i.level == ConfidenceLevel.LOW.value)
+    techs: dict[str, int] = {}
+    for item in findings:
+        name = item.technology or item.cms or "Unknown"
+        techs[name] = techs.get(name, 0) + 1
+    tech_html = "".join(
+        f"<li>{escape(name)} <span>{count}</span></li>" for name, count in sorted(techs.items(), key=lambda x: -x[1])
+    ) or "<li>None</li>"
+    cards = f"""
+<div class="grid">
+  <div class="card"><h3>Total URLs</h3><p>{len(result.services) + len(findings)}</p></div>
+  <div class="card"><h3>Confirmed panels</h3><p>{confirmed}</p></div>
+  <div class="card"><h3>Potential panels</h3><p>{potential}</p></div>
+  <div class="card"><h3>401</h3><p>{n401}</p></div>
+  <div class="card"><h3>403</h3><p>{n403}</p></div>
+  <div class="card"><h3>404</h3><p>{n404}</p></div>
+  <div class="card"><h3>HIGH</h3><p>{high}</p></div>
+  <div class="card"><h3>MEDIUM</h3><p>{medium}</p></div>
+  <div class="card"><h3>LOW</h3><p>{low}</p></div>
+</div>
+<h2>Detected technologies</h2>
+<ul class="tech">{tech_html}</ul>
+"""
     rows = []
     for item in findings:
+        evidence = ", ".join(item.evidence) or "-"
         rows.append(
             "<tr>"
             f"<td>{escape(item.level)}</td>"
             f"<td><a href=\"{escape(item.url)}\">{escape(item.url)}</a></td>"
-            f"<td>{escape(item.type)}</td>"
             f"<td>{item.status}</td>"
+            f"<td>{escape(item.technology or item.cms or '-')}</td>"
             f"<td>{item.confidence}</td>"
-            f"<td>{escape(item.cms)}</td>"
-            f"<td>{escape(item.title)}</td>"
-            f"<td>{escape(item.waf)}</td>"
+            f"<td>{escape(evidence)}</td>"
+            f"<td>{escape(item.discovery_source)}</td>"
+            f"<td>{escape(item.type)}</td>"
             "</tr>"
         )
     body = "\n".join(rows) or "<tr><td colspan='8'>No panel findings</td></tr>"
     html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Admin Panel Finder {escape(result.root)}</title>
+<meta name="description" content="Authorized admin panel finder report for {escape(result.root)}">
 <style>
 body{{font-family:Segoe UI,sans-serif;background:#0f1419;color:#e7ecf3;margin:24px}}
 a{{color:#7dd3fc}} table{{border-collapse:collapse;width:100%}}
 th,td{{border:1px solid #243044;padding:8px;text-align:left;font-size:13px}}
 th{{background:#1b2433}} .meta{{opacity:.8;margin-bottom:16px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:18px 0}}
+.card{{background:#1b2433;border:1px solid #243044;padding:12px;border-radius:8px}}
+.card h3{{margin:0 0 6px;font-size:12px;opacity:.7;font-weight:600}}
+.card p{{margin:0;font-size:22px;font-weight:700}}
+.tech{{columns:2}} .tech span{{opacity:.6}}
 </style></head><body>
 <h1>Admin Panel Finder — {escape(result.root)}</h1>
 <p class="meta">Hosts: {len(result.hosts)} · Services: {len(result.services)} · Findings: {len(findings)} · {escape(result.started)} → {escape(result.finished)}</p>
-<p class="meta">Admin Panel Finder · owner rootbytex</p>
+<p class="meta">Admin Panel Finder · owner rootbytex · GET/HEAD authorized recon</p>
+{cards}
+<h2>Panels</h2>
 <table>
-<thead><tr><th>Level</th><th>URL</th><th>Type</th><th>Status</th><th>Conf</th><th>CMS</th><th>Title</th><th>WAF</th></tr></thead>
+<thead><tr><th>Level</th><th>URL</th><th>Status</th><th>Technology</th><th>Confidence</th><th>Evidence</th><th>Source</th><th>Type</th></tr></thead>
 <tbody>
 {body}
 </tbody></table>

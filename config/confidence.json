@@ -1,0 +1,29 @@
+{
+  "weights": {
+    "login_form": 30,
+    "panel_signature": 25,
+    "cms_signature": 20,
+    "favicon_match": 15,
+    "framework_match": 10,
+    "admin_title": 10,
+    "auth_cookie": 5,
+    "auth_status": 12,
+    "known_path": 10,
+    "admin_redirect": 15,
+    "server_header": 10,
+    "password_form": 30,
+    "panel_title": 25,
+    "platform_fingerprint": 25,
+    "favicon_asset": 10,
+    "soft_404": -30,
+    "generic_error": -20,
+    "generic_login": -20,
+    "generic_public": -25
+  },
+  "levels": {
+    "CONFIRMED": 90,
+    "HIGH": 75,
+    "MEDIUM": 55,
+    "LOW": 35
+  }
+}

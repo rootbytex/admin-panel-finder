@@ -4,15 +4,17 @@ from .cms import CMSResult
 from .confidence import ConfidenceEngine
 from .constants import ADMIN_TITLE_HINTS
 from .html_analyzer import HTMLAnalysis
-from .models import PanelFinding, PanelType, ProbeResult, confidence_level
+from .models import Evidence, PanelFinding, PanelType, ProbeResult, confidence_level
 from .redirect import canonical_host_redirect
-from .util import canonical_url, hostname_from_url, port_from_url, scheme_from_url
+from .login_form import detect_login_form
+from .status_class import classify_http_status, fingerprint_403
+from .util import canonical_url, header_get, hostname_from_url, port_from_url, scheme_from_url
 from .waf import detect_waf
 
 
 class CorrelationEngine:
-    def __init__(self) -> None:
-        self.confidence = ConfidenceEngine()
+    def __init__(self, confidence_file: str | None = None) -> None:
+        self.confidence = ConfidenceEngine(config_path=confidence_file)
 
     def classify(
         self,
@@ -40,9 +42,17 @@ class CorrelationEngine:
         platform = bool(cms.name and cms.confidence >= 18 and len((cms.hits[0].matches if cms.hits else [])) >= 2)
         if cms.name and cms.confidence >= 25:
             platform = True
+        login = detect_login_form(html, probe.body_text or "", probe.title or "")
         server_ev = _server_evidence(probe, cms)
         generic_login = _is_generic_login(html, cms, path, probe)
         generic_public = _is_generic_public(probe, html, path, cms)
+        auth_cookie = _auth_cookie(probe)
+        framework_hit = bool(cms.name and cms.name.lower() in {"laravel", "codeigniter", "django", "aspnet"})
+
+        extra_ev = []
+        if probe.status == 403:
+            for note in fingerprint_403(probe):
+                extra_ev.append(Evidence(key="http_403", message=note, weight=2 if note == "http_403" else 0))
 
         score, level, evidence = self.confidence.score(
             probe,
@@ -55,9 +65,23 @@ class CorrelationEngine:
             soft_404=soft_404,
             generic_login=generic_login,
             generic_public=generic_public,
+            login_form=login.is_login,
+            panel_signature=platform,
+            cms_signature=bool(cms.name and cms.confidence >= 18),
+            favicon_match=favicon_hit,
+            framework_match=framework_hit,
+            auth_cookie=auth_cookie,
+            extra=extra_ev,
         )
         panel_type = _panel_type(cms, html, path, probe)
         cms_name = cms.label if cms.name else ""
+        category = classify_http_status(probe.status)
+        if login.is_login and probe.status in (200, 201, 401, 403):
+            category = "admin_panel"
+        elif probe.status == 403:
+            category = "protected_panel"
+        elif probe.status == 401:
+            category = "auth_required"
         if panel_type == PanelType.GENERIC_LOGIN.value and score < 35:
             return None
         if level.value == "IGNORE" and probe.status not in (401, 403):
@@ -69,9 +93,10 @@ class CorrelationEngine:
                 return None
             score = max(score, 40)
             level = confidence_level(score)
-        if level.value == "IGNORE" and probe.status in (401, 403) and known_path:
-            score = max(score, 40)
-            level = confidence_level(score)
+        if level.value == "IGNORE" and probe.status in (401, 403):
+            if known_path or login.is_login or platform:
+                score = max(score, 40)
+                level = confidence_level(score)
 
         finding = PanelFinding(
             url=probe.url,
@@ -82,14 +107,18 @@ class CorrelationEngine:
             type=panel_type,
             status=probe.status,
             confidence=score,
-            evidence=[item.message for item in evidence],
+            evidence=[item.key for item in evidence],
+            evidence_detail=[item.message for item in evidence],
             redirect_chain=list(probe.redirect_chain or []),
             cms=cms_name,
+            technology=cms_name or ("Unknown CMS" if login.is_login else ""),
+            category=category if category != "candidate" else ("admin_panel" if login.is_login or platform else "candidate"),
             server=probe.server,
             title=probe.title or (html.title if html else ""),
             level=level.value,
             waf=detect_waf(probe.headers, probe.server),
             soft_404=soft_404,
+            status_class=classify_http_status(probe.status),
         )
         return finding
 
@@ -103,15 +132,33 @@ class CorrelationEngine:
                 continue
             if item.confidence > existing.confidence:
                 item.evidence = _uniq(existing.evidence + item.evidence)
+                item.evidence_detail = _uniq((existing.evidence_detail or []) + (item.evidence_detail or []))
                 if not item.redirect_chain:
                     item.redirect_chain = existing.redirect_chain
                 grouped[key] = item
             else:
                 existing.evidence = _uniq(existing.evidence + item.evidence)
+                existing.evidence_detail = _uniq((existing.evidence_detail or []) + (item.evidence_detail or []))
                 if item.redirect_chain and not existing.redirect_chain:
                     existing.redirect_chain = item.redirect_chain
         ordered = sorted(grouped.values(), key=lambda f: (-f.confidence, f.url))
         return ordered
+
+
+def _auth_cookie(probe: ProbeResult) -> bool:
+    blob = header_get(probe.headers, "set-cookie").lower()
+    tokens = (
+        "session",
+        "wordpress_",
+        "laravel_session",
+        "ci_session",
+        "csrftoken",
+        "joomla",
+        "phpmyadmin",
+        "grafana_session",
+        "jsessionid",
+    )
+    return any(token in blob for token in tokens)
 
 
 def _uniq(items: list[str]) -> list[str]:
@@ -214,6 +261,7 @@ def _panel_type(cms: CMSResult, html: HTMLAnalysis | None, path: str, probe: Pro
             "cwp": PanelType.CWP.value,
             "ghost": PanelType.GHOST_ADMIN.value,
             "laravel": PanelType.LARAVEL_ADMIN.value,
+            "codeigniter": "CodeIgniter",
             "django": PanelType.DJANGO_ADMIN.value,
             "aspnet": PanelType.ASPNET_ADMIN.value,
         }

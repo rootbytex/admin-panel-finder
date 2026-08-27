@@ -62,6 +62,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Max parallel HTTP streams per host (default: 16)",
     )
     parser.add_argument("--rate", type=float, default=80.0, help="Global HTTP requests per second (default: 80)")
+    parser.add_argument(
+        "--rate-limit",
+        type=float,
+        default=None,
+        dest="rate_limit",
+        help="Alias for --rate (requests per second)",
+    )
     parser.add_argument("--timeout", type=float, default=2.5, help="TCP/HTTP timeout seconds (default: 2.5)")
     parser.add_argument("--output", default="results", help="Output directory (default: results)")
     parser.add_argument("--json", dest="json_stdout", action="store_true", help="Print findings JSON to stdout")
@@ -92,6 +99,39 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-hosts", type=int, default=0, help="Scan at most N in-scope hosts (0 = all)")
     parser.add_argument("--no-ct", dest="ct", action="store_false", help="Disable crt.sh certificate transparency")
     parser.add_argument("--no-wayback", dest="wayback", action="store_false", help="Disable Wayback path discovery")
+    parser.add_argument(
+        "--framework-detection",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use CMS/framework fingerprints to pick extra admin paths (default: on)",
+    )
+    parser.add_argument(
+        "--favicon-fingerprint",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Hash favicon.ico and match known panel fingerprints (default: on)",
+    )
+    parser.add_argument(
+        "--search-discovery",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Optional search-engine candidate discovery (in-scope URLs only)",
+    )
+    parser.add_argument(
+        "--js-discovery",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Extract admin/login paths from HTML/JS (bounded, in-scope)",
+    )
+    parser.add_argument(
+        "--scan-history",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Write NEW/CHANGED/REMOVED comparison against the previous scan",
+    )
+    parser.add_argument("--compare", dest="compare_path", help="JSON file of a previous scan to compare against")
+    parser.add_argument("--confidence", dest="confidence_file", help="JSON file with confidence scoring weights")
+    parser.add_argument("--language", choices=("tr", "en"), help="UI language (tr/en)")
     parser.set_defaults(ct=True, wayback=True)
     return parser
 
@@ -122,6 +162,8 @@ def _want_tui(args) -> bool:
 
 
 def _run_one_scan(args, domain: str, use_tui: bool) -> int:
+    if getattr(args, "rate_limit", None) is not None:
+        args.rate = args.rate_limit
     domain, err = validate_target(domain, resolve=True)
     if err:
         print(err, file=sys.stderr)
@@ -181,7 +223,14 @@ def _run_one_scan(args, domain: str, use_tui: bool) -> int:
         proxy=(args.proxy or "").strip() or None,
         time_limit=max(0.0, args.time_limit),
         max_hosts=max(0, args.max_hosts),
-        max_retries=1,
+        max_retries=2,
+        framework_detection=bool(getattr(args, "framework_detection", True)),
+        favicon_fingerprint=bool(getattr(args, "favicon_fingerprint", True)),
+        search_discovery=bool(getattr(args, "search_discovery", False)),
+        js_discovery=bool(getattr(args, "js_discovery", True)),
+        scan_history=bool(getattr(args, "scan_history", True)),
+        confidence_file=(getattr(args, "confidence_file", None) or "").strip() or None,
+        compare_path=(getattr(args, "compare_path", None) or "").strip() or None,
     )
     scanner = Scanner(config, stop_event=stop)
     hud = None
@@ -208,7 +257,12 @@ def _run_one_scan(args, domain: str, use_tui: bool) -> int:
         if hud is not None:
             hud.stop()
 
-    reporter = ReportEngine(output_dir, status_log=scanner.status_log)
+    reporter = ReportEngine(
+        output_dir,
+        status_log=scanner.status_log,
+        previous_path=config.compare_path,
+        scan_history=config.scan_history,
+    )
     paths = reporter.write(result)
     abs_out = os.path.abspath(output_dir)
     elapsed = int(time.monotonic() - started)
@@ -325,6 +379,12 @@ def _edit_setting(args, spec: dict) -> None:
         apply_to_args(args, spec["key"], not bool(current))
         save_settings(args)
         return
+    if spec["kind"] == "lang":
+        from .settings import cycle_language
+
+        cycle_language(args)
+        save_settings(args)
+        return
     from .tui import ask_line
 
     typed = ask_line(f"  yeni {spec['label']} [{shown}] (bos=iptal, -=sil): ")
@@ -402,10 +462,90 @@ def _menu_settings(args) -> None:
             cycle_speed_profile(args)
             save_settings(args)
             continue
+        if spec["kind"] == "lang":
+            from .settings import cycle_language
+
+            cycle_language(args)
+            save_settings(args)
+            continue
         _edit_setting(args, spec)
 
 
-def _menu_loop(args, use_tui: bool) -> int:
+def _menu_upgrade() -> None:
+    from .i18n import t
+    from .terminal import clear_screen
+    from .tui import ask_line, print_banner
+    from .updater import update_from_github
+
+    clear_screen()
+    print_banner(compact=True)
+    print(f"  {t('upgrade.title')}")
+    print(f"  {t('upgrade.hint')}")
+    print(f"  {t('upgrade.running')}")
+    ok, message = update_from_github()
+    if ok:
+        lowered = (message or "").lower()
+        if "already up to date" in lowered or "already up-to-date" in lowered:
+            print(f"  {t('upgrade.already')}")
+        else:
+            print(f"  {t('upgrade.ok')}")
+        if message:
+            print(f"  {message[:400]}")
+    else:
+        print(f"  {t('upgrade.fail', err=message[:240])}")
+    ask_line(f"  {t('enter.menu')}")
+
+
+def _menu_language(args, *, force: bool = False, show_banner: bool = True) -> str:
+    from .i18n import get_language, set_language, t
+    from .settings import save_settings
+    from .terminal import clear_screen
+    from .tui import ask_line, print_banner
+
+    if show_banner:
+        clear_screen()
+        print_banner(compact=False)
+    print()
+    print(f"  {t('lang.title')}")
+    print(f"  {t('lang.ask')}")
+    print()
+    print(f"    [1]  {t('lang.tr')}")
+    print(f"    [2]  {t('lang.en')}")
+    print()
+    raw = ask_line("  1/2: ")
+    if raw == "2" or raw.lower() in {"en", "english"}:
+        lang = set_language("en")
+    elif raw == "1" or raw.lower() in {"tr", "turkce", "turkish"}:
+        lang = set_language("tr")
+    elif not force:
+        lang = get_language()
+    else:
+        lang = get_language()
+    args.language = lang
+    save_settings(args)
+    print(f"  {t('lang.saved', lang=lang)}")
+    if force:
+        ask_line(f"  {t('enter.menu')}")
+    return lang
+
+
+def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None:
+    from .i18n import set_language
+    from .settings import cli_overrides, language_initialized, save_settings
+
+    locked = "language" in cli_overrides(argv or [])
+    if locked and getattr(args, "language", None):
+        set_language(args.language)
+        return
+    if language_initialized():
+        set_language(getattr(args, "language", None) or "tr")
+        return
+    if use_tui:
+        args.language = _menu_language(args, force=False, show_banner=False)
+        save_settings(args)
+        return
+    args.language = "tr"
+    set_language("tr")
     from .settings import settings_summary
     from .tui import ask_line, ask_target, show_menu
 
@@ -414,10 +554,14 @@ def _menu_loop(args, use_tui: bool) -> int:
         try:
             choice = ask_line("")
         except KeyboardInterrupt:
-            print("\n  gule gule.")
+            from .i18n import t
+
+            print(f"\n  {t('menu.bye')}")
             return 0
         if choice in {"0", "q", "Q", "exit", "cikis"}:
-            print("  gule gule.")
+            from .i18n import t
+
+            print(f"  {t('menu.bye')}")
             return 0
         if choice == "1":
             domain = ask_target()
@@ -438,7 +582,15 @@ def _menu_loop(args, use_tui: bool) -> int:
         if choice == "3":
             _menu_settings(args)
             continue
-        print("  1, 2, 3 veya 0 yaz.")
+        if choice == "4":
+            _menu_upgrade()
+            continue
+        if choice == "5":
+            _menu_language(args, force=True)
+            continue
+        from .i18n import t
+
+        print(f"  {t('menu.invalid')}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -457,14 +609,17 @@ def main(argv: list[str] | None = None) -> int:
         from .tui import play_intro
 
         play_intro(animated=True)
+        _ensure_language(args, use_tui, tokens)
         if not domain:
             return _menu_loop(args, use_tui=True)
-    elif not domain:
-        try:
-            domain = input("Domain: ").strip()
-        except EOFError:
-            domain = ""
+    else:
+        _ensure_language(args, use_tui, tokens)
         if not domain:
-            print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
-            return 2
+            try:
+                domain = input("Domain: ").strip()
+            except EOFError:
+                domain = ""
+            if not domain:
+                print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
+                return 2
     return _run_one_scan(args, domain, use_tui and not bool(args.quiet))

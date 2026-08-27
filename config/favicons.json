@@ -1,0 +1,15 @@
+{
+  "fingerprints": [
+    {
+      "hash": "a5e352edfbd8b06562cf00c73e07f61b9b6e32d4f91d44b2280354898324a2e8",
+      "product": "WordPress",
+      "type": "admin_panel",
+      "note": "wp-admin default favicon (sha256 of common ico payload used in tests)"
+    },
+    {
+      "hash": "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2",
+      "product": "Generic Admin",
+      "type": "admin_panel"
+    }
+  ]
+}

@@ -370,8 +370,14 @@ class HTTPProbe:
             result.error = "cancelled"
             return result
         sem = self.host_limiter.semaphore(host)
-        with sem:
+        acquired = sem.acquire(timeout=max(1.0, self.timeout + self.connect_timeout + 2.0))
+        if not acquired:
+            result.error = "timeout:host-busy"
+            return result
+        try:
             raw = self._request(method, url)
+        finally:
+            sem.release()
         return self._finish(result, raw, method)
 
     async def _aget_many(self, urls: list[str]) -> list[ProbeResult]:

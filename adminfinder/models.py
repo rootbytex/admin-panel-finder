@@ -208,6 +208,11 @@ class PanelFinding:
     level: str = ConfidenceLevel.IGNORE.value
     waf: str = ""
     soft_404: bool = False
+    technology: str = ""
+    category: str = "admin_panel"
+    discovery_source: str = "wordlist"
+    evidence_detail: list[str] = field(default_factory=list)
+    status_class: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -219,9 +224,15 @@ class PanelFinding:
             "type": self.type,
             "status": self.status,
             "confidence": self.confidence,
+            "confidence_level": self.level,
             "evidence": list(self.evidence),
+            "evidence_detail": list(self.evidence_detail or self.evidence),
             "redirect_chain": list(self.redirect_chain),
             "cms": self.cms,
+            "technology": self.technology or self.cms or "Unknown CMS",
+            "category": self.category or "admin_panel",
+            "discovery_source": self.discovery_source,
+            "status_class": self.status_class,
             "server": self.server,
             "title": self.title,
             "level": self.level,
@@ -253,10 +264,20 @@ class ScanConfig:
     time_limit: float = 0.0
     max_hosts: int = 0
     max_body: int = 24 * 1024
-    max_retries: int = 1
+    max_retries: int = 2
     http_client: str = "auto"
     http3: bool = True
     impersonate: str = "chrome"
+    framework_detection: bool = True
+    favicon_fingerprint: bool = True
+    search_discovery: bool = False
+    js_discovery: bool = True
+    scan_history: bool = True
+    js_max_files: int = 8
+    js_max_candidates: int = 40
+    discovery_depth: int = 1
+    confidence_file: Optional[str] = None
+    compare_path: Optional[str] = None
 
 
 @dataclass

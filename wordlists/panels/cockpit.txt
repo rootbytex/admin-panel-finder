@@ -1,0 +1,5 @@
+# Cockpit Linux web console.
+/cockpit
+/cockpit/login
+/cockpit/@localhost
+/cockpit+

@@ -1,0 +1,6 @@
+# Grafana app routes only.
+/d/login
+/login/generic_oauth
+/login/ldap
+/grafana/login
+/api/org

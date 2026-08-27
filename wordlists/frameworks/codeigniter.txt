@@ -1,0 +1,14 @@
+# CodeIgniter index.php router only (not generic /admin).
+/index.php/admin
+/index.php/login
+/index.php/auth
+/index.php/auth/login
+/index.php/dashboard
+/index.php/backend
+/index.php/administrator
+/index.php/panel
+/index.php/user/login
+/index/admin
+/index/login
+/index/auth/login
+/index.php?/admin

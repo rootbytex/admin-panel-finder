@@ -1,0 +1,6 @@
+# DirectAdmin commands only.
+/CMD_LOGIN
+/CMD_FILE_MANAGER
+/evo/login
+/evo/user
+/HTM_INDEX

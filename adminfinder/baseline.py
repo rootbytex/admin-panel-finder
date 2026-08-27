@@ -4,7 +4,7 @@ import random
 import string
 
 from .models import Baseline, ProbeResult
-from .util import similar_length
+from .util import similar_length, sha256_text
 
 # HTTP 200 with a "not found" title is not a real page.
 ERROR_404_TITLE_TOKENS = (
@@ -54,6 +54,14 @@ class Soft404Detector:
         if baseline is None or probe.status is None:
             return False
         if probe.status in (301, 302, 303, 307, 308):
+            if baseline.status in (301, 302, 303, 307, 308):
+                probe_loc = (probe.location or "").split("?")[0].rstrip("/").lower()
+                base_loc = ""
+                if baseline.signature and getattr(baseline.signature, "selected_headers", None):
+                    base_loc = str(baseline.signature.selected_headers.get("location") or "")
+                base_loc = (baseline.url and "") or base_loc
+                if probe_loc and base_loc and probe_loc == base_loc.split("?")[0].rstrip("/").lower():
+                    return True
             return False
         if probe.status in (401, 403):
             return (
@@ -66,20 +74,31 @@ class Soft404Detector:
                 probe.status == 200 and baseline.status in (200, 404, 410)
             ):
                 return True
-        if probe.status != baseline.status:
-            return False
+        probe_len = len(probe.body) if probe.body is not None else (probe.content_length or 0)
+        close_len = similar_length(probe_len, baseline.length)
         probe_title = (probe.title or "").strip().lower()
         base_title = (baseline.title or "").strip().lower()
         same_title = bool(probe_title) and probe_title == base_title
-        close_len = similar_length(len(probe.body or b""), baseline.length)
+        body_sig = sha256_text((probe.body_text or "")[:1200])
+        base_sig = ""
+        if baseline.signature and baseline.signature.body_hash:
+            base_sig = baseline.signature.body_hash
+        if probe.status != baseline.status:
+            if probe.status == 200 and baseline.status in (404, 410) and (same_title or close_len):
+                return True
+            return False
         if probe.status == 200:
+            if same_title and close_len:
+                return True
             if same_title:
                 return True
             if looks_like_404_title(probe.title) and looks_like_404_title(baseline.title):
                 return True
+            if close_len and looks_like_404_title(probe.title):
+                return True
             return False
         if probe.status in (404, 410):
-            return same_title or close_len
+            return same_title or close_len or (bool(base_sig) and probe.body_hash == base_sig)
         return same_title and close_len
 
 

@@ -1,0 +1,6 @@
+# OpenCart-only query routes.
+/admin/index.php?route=common/login
+/admin/index.php?route=startup/login
+/index.php?route=common/login
+/index.php?route=account/login
+/catalog/admin

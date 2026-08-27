@@ -279,6 +279,9 @@ CMS_PATHS: dict[str, tuple[str, ...]] = {
     "wordpress": ("/wp-admin", "/wp-login.php", "/wp-json/"),
     "joomla": ("/administrator", "/administrator/index.php"),
     "drupal": ("/user/login", "/admin"),
+    "codeigniter": ("/index.php/admin", "/index.php/login", "/index/admin", "/admin/login"),
+    "laravel": ("/login", "/admin", "/admin/login", "/horizon", "/nova"),
+    "django": ("/admin", "/admin/login", "/accounts/login"),
     "magento": ("/admin", "/admin_"),
     "prestashop": ("/admin", "/admin-dev"),
     "opencart": ("/admin", "/admin/index.php"),
@@ -451,4 +454,4 @@ ADMIN_TITLE_HINTS = (
     "kontrol paneli",
 )
 
-USER_AGENT = "AdminPanelFinder/2.2 (authorized security testing; GET/HEAD fingerprinting)"
+USER_AGENT = "AdminPanelFinder/2.3 (authorized security testing; GET/HEAD fingerprinting)"

@@ -96,6 +96,19 @@
     ],
     "negative_patterns": []
   },
+  "codeigniter": {
+    "label": "CodeIgniter",
+    "panel_type": "CodeIgniter",
+    "admin_paths": ["/index.php/admin", "/index.php/login", "/index/admin", "/admin/login"],
+    "patterns": [
+      {"kind": "html", "regex": "CodeIgniter", "weight": 20},
+      {"kind": "html", "regex": "ci_session", "weight": 15},
+      {"kind": "cookie", "regex": "ci_session", "weight": 20},
+      {"kind": "path", "value": "/index.php/", "weight": 10},
+      {"kind": "header", "key": "set-cookie", "regex": "ci_session", "weight": 15}
+    ],
+    "negative_patterns": []
+  },
   "laravel": {
     "label": "Laravel",
     "panel_type": "Laravel",

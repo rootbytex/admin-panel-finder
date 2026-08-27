@@ -1,0 +1,6 @@
+# Hestia / Vesta file manager and user list.
+/fm/
+/list/user
+/list/web
+/add/user
+/reset/index.php

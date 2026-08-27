@@ -1,0 +1,7 @@
+# Django contrib.admin only.
+/admin/login/?next=/admin/
+/admin/login/?next=%2Fadmin%2F
+/django-admin
+/django-admin/login
+/contrib/admin
+/hidden-admin

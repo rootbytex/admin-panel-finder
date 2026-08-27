@@ -20,3 +20,6 @@ Thumbs.db
 .idea/
 .vscode/
 config/user_settings.json
+tests/
+__pycache__/
+

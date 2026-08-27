@@ -1,0 +1,37 @@
+{
+  "codeigniter": {
+    "label": "CodeIgniter",
+    "prefixes": ["/index.php", "/index"],
+    "suffixes": ["/admin", "/login", "/auth/login", "/dashboard", "/backend", "/administrator", "/panel"]
+  },
+  "laravel": {
+    "label": "Laravel",
+    "prefixes": [""],
+    "suffixes": ["/login", "/admin", "/admin/login", "/horizon", "/nova", "/nova/login", "/filament", "/filament/login", "/telescope"]
+  },
+  "django": {
+    "label": "Django",
+    "prefixes": [""],
+    "suffixes": ["/admin", "/admin/login", "/accounts/login", "/user/login"]
+  },
+  "wordpress": {
+    "label": "WordPress",
+    "prefixes": [""],
+    "suffixes": ["/wp-admin", "/wp-login.php", "/wp-admin/admin.php", "/wordpress/wp-admin", "/blog/wp-admin"]
+  },
+  "joomla": {
+    "label": "Joomla",
+    "prefixes": [""],
+    "suffixes": ["/administrator", "/administrator/index.php", "/administrator/index.php?option=com_login"]
+  },
+  "drupal": {
+    "label": "Drupal",
+    "prefixes": [""],
+    "suffixes": ["/user/login", "/admin", "/admin/config", "/user"]
+  },
+  "aspnet": {
+    "label": "ASP.NET",
+    "prefixes": [""],
+    "suffixes": ["/admin", "/login", "/Account/Login", "/admin/login.aspx"]
+  }
+}

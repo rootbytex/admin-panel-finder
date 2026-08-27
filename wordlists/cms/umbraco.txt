@@ -1,0 +1,6 @@
+# Umbraco backoffice only.
+/umbraco
+/umbraco/login
+/umbraco/backoffice
+/umbraco/install
+/umbraco/install/default.aspx

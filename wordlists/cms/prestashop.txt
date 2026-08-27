@@ -1,0 +1,7 @@
+# PrestaShop-only (random admin folder names vary per install).
+/admin-dev
+/admin-api
+/admin123
+/admin471
+/prestashop/admin-dev
+/modules/ps_accounts
