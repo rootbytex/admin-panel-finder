@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 _READY = False
 _ANSI_OK = False
@@ -19,7 +20,15 @@ def unicode_ok() -> bool:
         return True
     if sys.platform != "win32":
         return True
-    return os.environ.get("WT_SESSION") or os.environ.get("TERM_PROGRAM") == "vscode"
+    return bool(os.environ.get("WT_SESSION") or os.environ.get("TERM_PROGRAM") == "vscode")
+
+
+def python_cmd() -> str:
+    """Command name that works on this OS (python vs python3 vs full path)."""
+    name = Path(sys.executable).name.lower().replace(".exe", "")
+    if name.startswith("python"):
+        return name
+    return "python" if sys.platform == "win32" else "python3"
 
 
 def configure_terminal() -> bool:
@@ -29,14 +38,18 @@ def configure_terminal() -> bool:
         return _ANSI_OK
     _READY = True
 
-    if hasattr(sys.stdout, "reconfigure"):
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
+    for stream in (sys.stdout, sys.stderr, sys.stdin):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
         try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    if hasattr(sys.stderr, "reconfigure"):
-        try:
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+            kwargs = {"encoding": "utf-8", "errors": "replace"}
+            if stream is not sys.stdin:
+                kwargs["line_buffering"] = True
+            reconfigure(**kwargs)
         except Exception:
             pass
 
@@ -97,14 +110,17 @@ def clear_screen() -> None:
     """Wipe previous terminal output. No-op when stdout is not a TTY."""
     if not getattr(sys.stdout, "isatty", lambda: False)():
         return
+    configure_terminal()
     try:
-        if os.name == "nt":
+        if sys.platform == "win32" and not ansi_ok():
             os.system("cls")
-        else:
-            os.system("clear")
+            return
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+        return
     except Exception:
-        try:
-            sys.stdout.write("\033[2J\033[H")
-            sys.stdout.flush()
-        except Exception:
-            pass
+        pass
+    try:
+        os.system("cls" if os.name == "nt" else "clear")
+    except Exception:
+        pass

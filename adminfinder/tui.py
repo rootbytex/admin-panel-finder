@@ -112,6 +112,9 @@ def ask_target(existing: str = "", *, resolve: bool = True) -> str:
             raw = input().strip()
         except EOFError:
             return ""
+        except UnicodeDecodeError:
+            print(f"  {t('target.bad_shape')}")
+            continue
         if not raw or raw in {"0", "q", "Q"}:
             return ""
         domain, err = validate_target(raw, resolve=resolve)
@@ -128,6 +131,8 @@ def ask_line(prompt: str) -> str:
         sys.stdout.flush()
         return input().strip()
     except EOFError:
+        return ""
+    except UnicodeDecodeError:
         return ""
 
 
@@ -160,11 +165,13 @@ def show_menu(*, stream: TextIO | None = None, summary: str = "") -> None:
 def print_settings_screen(
     rows: list[tuple[int, str, str, str]],
     *,
-    title: str = "KOMUT AYARLARI",
-    subtitle: str = "numara sec",
+    title: str | None = None,
+    subtitle: str | None = None,
     extras: list[tuple[str, str]] | None = None,
     stream: TextIO | None = None,
 ) -> None:
+    from .i18n import t
+
     print_banner(stream=stream, compact=True)
     out = _out(stream)
     cya = Fore.CYAN if stream is None else ""
@@ -172,7 +179,7 @@ def print_settings_screen(
     br = Style.BRIGHT if stream is None else ""
     dim = Style.DIM if stream is None else ""
     out.write("\n")
-    out.write(f"  {cya}{br}{title}{rst}    {dim}{subtitle}{rst}\n")
+    out.write(f"  {cya}{br}{title or t('settings.title')}{rst}    {dim}{subtitle or t('settings.subtitle')}{rst}\n")
     out.write("\n")
     for idx, label, value, hint in rows:
         out.write(f"    {cya}{br}[{idx}]{rst}  {label:<20} {br}{value:<12}{rst} {dim}{hint}{rst}\n")
@@ -336,6 +343,8 @@ def list_report_files(folder: str) -> list[tuple[str, str, int]]:
 
 
 def print_folder_list(items: list[tuple[str, str]], *, stream: TextIO | None = None) -> None:
+    from .i18n import t
+
     print_banner(stream=stream, compact=True)
     out = _out(stream)
     cya = Fore.CYAN if stream is None else ""
@@ -343,22 +352,24 @@ def print_folder_list(items: list[tuple[str, str]], *, stream: TextIO | None = N
     br = Style.BRIGHT if stream is None else ""
     dim = Style.DIM if stream is None else ""
     out.write("\n")
-    out.write(f"  {cya}{br}KAYITLI TARAMALAR{rst}\n")
+    out.write(f"  {cya}{br}{t('results.title')}{rst}\n")
     out.write("\n")
     if not items:
-        out.write("  henuz kayitli rapor yok. once [1] tarama baslat.\n")
+        out.write(f"  {t('results.empty')}\n")
         out.flush()
         return
     for idx, (name, path) in enumerate(items, start=1):
         files = list_report_files(path)
         txt_n = sum(1 for fname, _p, _s in files if fname.lower().endswith(".txt"))
-        out.write(f"    {cya}{br}[{idx}]{rst}  {name:<28}  {txt_n} txt  {len(files)} dosya\n")
+        out.write(f"    {cya}{br}[{idx}]{rst}  {name:<28}  {t('results.file_count', txt=txt_n, n=len(files))}\n")
         out.write(f"         {dim}{path}{rst}\n")
     out.write("\n")
     out.flush()
 
 
 def print_file_list(folder: str, files: list[tuple[str, str, int]], *, stream: TextIO | None = None) -> None:
+    from .i18n import t
+
     print_banner(stream=stream, compact=True)
     out = _out(stream)
     cya = Fore.CYAN if stream is None else ""
@@ -367,11 +378,11 @@ def print_file_list(folder: str, files: list[tuple[str, str, int]], *, stream: T
     dim = Style.DIM if stream is None else ""
     name = os.path.basename(folder.rstrip("\\/"))
     out.write("\n")
-    out.write(f"  {cya}{br}DOSYALAR{rst}    {name}\n")
+    out.write(f"  {cya}{br}{t('results.files')}{rst}    {name}\n")
     out.write(f"  {dim}{folder}{rst}\n")
     out.write("\n")
     if not files:
-        out.write("  bu klasorde acilacak rapor yok.\n")
+        out.write(f"  {t('results.empty_folder')}\n")
         out.flush()
         return
     for idx, (fname, _path, size) in enumerate(files, start=1):
@@ -389,6 +400,8 @@ def print_text_file(
     max_lines: int = 70,
 ) -> tuple[int, int]:
     """Print a slice of a report file. Returns (next_start, total_lines)."""
+    from .i18n import t
+
     out = _out(stream)
     cya = Fore.CYAN if stream is None else ""
     rst = Style.RESET_ALL if stream is None else ""
@@ -399,7 +412,7 @@ def print_text_file(
         with open(path, encoding="utf-8", errors="replace") as handle:
             lines = handle.read().splitlines()
     except OSError as extra:
-        out.write(f"  dosya acilamadi: {extra}\n")
+        out.write(f"  {t('results.file_fail', err=extra)}\n")
         out.flush()
         return (0, 0)
     total = len(lines)
@@ -410,16 +423,16 @@ def print_text_file(
     out.write(f"\n  {cya}{br}=== {name} ==={rst}\n")
     out.write(f"  {dim}{path}{rst}\n")
     if total == 0:
-        out.write("  (bos dosya)\n")
+        out.write(f"  {t('results.empty_file')}\n")
         out.flush()
         return (0, 0)
-    out.write(f"  {dim}satir {begin + 1}-{end} / {total}{rst}\n")
+    out.write(f"  {dim}{t('results.lines', a=begin + 1, b=end, total=total)}{rst}\n")
     out.write(f"  {cya}{br}--------------------------------------------------------------{rst}\n")
     for line in shown:
         out.write(f"  {line}\n")
     out.write(f"  {cya}{br}--------------------------------------------------------------{rst}\n")
     if end < total:
-        out.write(f"  +{total - end} satir daha\n")
+        out.write(f"  {t('results.more_lines', n=total - end)}\n")
     out.flush()
     return (end, total)
 

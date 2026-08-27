@@ -3,11 +3,9 @@
 
 # Defaults — most frequently used in the wild (scanned first)
 /admin
-/admin/
 /admin/login
 /administrator
 /login
-/login/
 /signin
 /wp-admin
 /wp-login.php
@@ -27,7 +25,6 @@
 /giris
 /login.aspx
 /admin.aspx
-/Account/Login
 /manager/html
 /owa
 
@@ -51,13 +48,11 @@
 /admin/system
 /admin/users
 /admin/settings
-/administrator/
 /administrator/index.php
 /administrator/login
 /administrator/login.php
 /administration
 /adminpanel
-/adminpanel/
 /adminpanel/login
 /admin-panel
 /admin-portal
@@ -70,9 +65,7 @@
 /admincontrol/login
 /admin_login
 /adminlogin
-/adminLogin
 /adm
-/adm/
 /moderator
 /moderator/login
 /webadmin
@@ -150,7 +143,6 @@
 /site-admin
 
 # Turkish (very common on TR targets)
-/yonetim/
 /yonetim/giris
 /yonetim/login
 /yonetici
@@ -170,7 +162,6 @@
 /portal/giris
 
 # WordPress / CMS
-/wp-admin/
 /wp-login
 /wp-json/
 /wordpress/wp-admin
@@ -183,7 +174,6 @@
 /wp-admin/install.php
 /joomla/administrator
 /user/logout
-/admin/login/
 /django-admin
 /drupal/admin
 /drupal/user
@@ -261,10 +251,8 @@
 /whm/login
 /webmail/login
 /mail
-/mail/
 /mail/login
 /roundcube
-/roundcube/
 /horde
 /squirrelmail
 /squirrelmail/src/login.php
@@ -275,13 +263,8 @@
 /iredadmin
 /rainloop
 /snappymail
-/phpmyadmin/
 /phpmyadmin/index.php
-/phpMyAdmin
-/phpMyAdmin/
-/phpMyAdmin/index.php
 /pma
-/pma/
 /myadmin
 /mysql
 /mysqladmin
@@ -324,7 +307,6 @@
 /gitea
 /bitbucket
 /portainer
-/portainer/
 /portainer/#!/auth
 /rancher
 /prometheus

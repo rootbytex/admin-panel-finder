@@ -1,5 +1,3 @@
 # ISPConfig control panel.
-/ispconfig
 /content.php
-/login/index.php
 /admin/index.php?s=login

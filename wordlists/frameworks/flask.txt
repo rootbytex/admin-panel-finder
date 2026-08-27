@@ -1,4 +1,3 @@
 # Flask / Celery Flower admin UIs.
 /flask-admin
-/flower
 /flower/login

@@ -162,15 +162,19 @@ def _want_tui(args) -> bool:
 
 
 def _run_one_scan(args, domain: str, use_tui: bool) -> int:
+    from .i18n import t
+    from .terminal import python_cmd
+
     if getattr(args, "rate_limit", None) is not None:
         args.rate = args.rate_limit
     domain, err = validate_target(domain, resolve=True)
+    example = t("cli.example", cmd=python_cmd() + " main.py")
     if err:
         print(err, file=sys.stderr)
-        print("ornek: python main.py example.com", file=sys.stderr)
+        print(example, file=sys.stderr)
         return 2
     if not domain:
-        print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
+        print(t("cli.need_domain", cmd=python_cmd() + " main.py"), file=sys.stderr)
         return 2
 
     output_base = args.output or "results"
@@ -182,23 +186,30 @@ def _run_one_scan(args, domain: str, use_tui: bool) -> int:
     if not use_tui:
         print(
             f"{__tool_name__} v{__version__}  ·  owner {OWNER}  ·  {GITHUB}\n"
-            "authorized recon only. GET/HEAD fingerprinting. Scope is enforced."
+            f"{t('cli.authorized')}"
         )
-        print(f"Target: {domain}")
-        print(f"Rapor klasoru: {os.path.abspath(output_dir)}")
+        print(t("cli.target", domain=domain))
+        print(t("cli.report_dir", path=os.path.abspath(output_dir)))
         print(
-            f"Hiz: {args.threads} thread, host-concurrency {args.host_concurrency}, "
-            f"{args.rate:g} req/sn, timeout {args.timeout:g}s"
+            t(
+                "cli.speed",
+                threads=args.threads,
+                hc=args.host_concurrency,
+                rate=f"{args.rate:g}",
+                timeout=f"{args.timeout:g}",
+            )
         )
 
     stop = threading.Event()
 
     def _handle_sigint(signum, frame) -> None:  # type: ignore[no-untyped-def]
-        print("\nShutting down…", file=sys.stderr)
+        print(f"\n{t('cli.shutdown')}", file=sys.stderr)
         stop.set()
 
     try:
         signal.signal(signal.SIGINT, _handle_sigint)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_sigint)
     except (ValueError, OSError):
         pass
 
@@ -246,12 +257,12 @@ def _run_one_scan(args, domain: str, use_tui: bool) -> int:
         scanner.live.attach_hud(hud)
         hud.start()
     elif not args.quiet:
-        print(f"HTTP istemcisi: {scanner.http.describe()}")
+        print(t("cli.http", client=scanner.http.describe()))
     try:
         result = scanner.run()
     except KeyboardInterrupt:
         stop.set()
-        print("\nInterrupted.", file=sys.stderr)
+        print(f"\n{t('cli.interrupted')}", file=sys.stderr)
         return 130
     finally:
         if hud is not None:
@@ -282,12 +293,12 @@ def _run_one_scan(args, domain: str, use_tui: bool) -> int:
     else:
         for finding in result.findings:
             reporter.print_finding(finding)
-        print(f"Reports written under {abs_out}")
-        print(f"Tum istekler: {os.path.join(abs_out, 'all.txt')}")
+        print(t("cli.reports", path=abs_out))
+        print(t("cli.all_requests", path=os.path.join(abs_out, "all.txt")))
         if paths.get("html"):
-            print(f"HTML rapor: {paths['html']}")
+            print(t("cli.html", path=paths["html"]))
         if paths.get("csv"):
-            print(f"CSV: {paths['csv']}")
+            print(t("cli.csv", path=paths["csv"]))
     if args.json_stdout:
         visible = [f.to_dict() for f in result.findings if f.level != "IGNORE"]
         print(json.dumps(visible, ensure_ascii=False, indent=2))
@@ -309,6 +320,7 @@ def _pick_index(raw: str, count: int) -> int | None:
 
 
 def _menu_open_file(path: str) -> None:
+    from .i18n import t
     from .terminal import clear_screen
     from .tui import ask_line, print_text_file
 
@@ -318,15 +330,16 @@ def _menu_open_file(path: str) -> None:
         clear_screen()
         nxt, total = print_text_file(path, start=start, max_lines=page)
         if nxt >= total:
-            ask_line("  [Enter] dosya listesine don... ")
+            ask_line(f"  {t('results.files_back')}")
             return
-        raw = ask_line("  [Enter] devam  |  0 dur: ")
+        raw = ask_line(f"  {t('results.page')}")
         if raw in {"0", "q", "Q"}:
             return
         start = nxt
 
 
 def _menu_browse_folder(folder: str) -> None:
+    from .i18n import t
     from .terminal import clear_screen
     from .tui import ask_line, list_report_files, print_file_list
 
@@ -335,13 +348,13 @@ def _menu_browse_folder(folder: str) -> None:
         files = list_report_files(folder)
         print_file_list(folder, files)
         if not files:
-            ask_line("  [Enter] geri... ")
+            ask_line(f"  {t('enter.back')}")
             return
-        raw = ask_line("  dosya no (0=klasorler): ")
+        raw = ask_line(f"  {t('results.file_pick')}")
         pick = _pick_index(raw, len(files))
         if pick is None:
-            print("  gecersiz secim.")
-            ask_line("  [Enter] devam... ")
+            print(f"  {t('settings.invalid')}")
+            ask_line(f"  {t('enter.continue')}")
             continue
         if pick == 0:
             return
@@ -349,6 +362,7 @@ def _menu_browse_folder(folder: str) -> None:
 
 
 def _menu_view_results(output_base: str) -> None:
+    from .i18n import t
     from .terminal import clear_screen
     from .tui import ask_line, list_result_dirs, print_folder_list
 
@@ -357,13 +371,13 @@ def _menu_view_results(output_base: str) -> None:
         items = list_result_dirs(output_base)
         print_folder_list(items)
         if not items:
-            ask_line("  [Enter] menuye don... ")
+            ask_line(f"  {t('enter.menu')}")
             return
-        raw = ask_line("  klasor no (0=menu): ")
+        raw = ask_line(f"  {t('results.folder_pick')}")
         pick = _pick_index(raw, len(items))
         if pick is None:
-            print("  gecersiz secim.")
-            ask_line("  [Enter] devam... ")
+            print(f"  {t('settings.invalid')}")
+            ask_line(f"  {t('enter.continue')}")
             continue
         if pick == 0:
             return
@@ -371,7 +385,8 @@ def _menu_view_results(output_base: str) -> None:
 
 
 def _edit_setting(args, spec: dict) -> None:
-    from .settings import apply_to_args, format_value, parse_input, save_settings, snapshot
+    from .i18n import t
+    from .settings import apply_to_args, format_value, parse_input, save_settings, snapshot, spec_label
 
     current = snapshot(args)[spec["key"]]
     shown = format_value(spec["key"], current)
@@ -387,19 +402,20 @@ def _edit_setting(args, spec: dict) -> None:
         return
     from .tui import ask_line
 
-    typed = ask_line(f"  yeni {spec['label']} [{shown}] (bos=iptal, -=sil): ")
+    typed = ask_line(t("settings.new_value", label=spec_label(spec), shown=shown))
     if not typed.strip():
         return
     value = parse_input(spec, typed, current)
     if value is None:
-        print("  gecersiz deger.")
-        ask_line("  [Enter] devam... ")
+        print(f"  {t('settings.bad_value')}")
+        ask_line(f"  {t('enter.continue')}")
         return
     apply_to_args(args, spec["key"], value)
     save_settings(args)
 
 
 def _menu_advanced_settings(args) -> None:
+    from .i18n import t
     from .settings import SPECS, save_settings, setting_rows
     from .terminal import clear_screen
     from .tui import ask_line, print_settings_screen
@@ -408,23 +424,24 @@ def _menu_advanced_settings(args) -> None:
         clear_screen()
         print_settings_screen(
             setting_rows(args),
-            title="GELISMIS AYARLAR",
-            subtitle="geri kalanlar zaten varsayilan calisir",
-            extras=[("0", "geri")],
+            title=t("settings.adv_title"),
+            subtitle=t("settings.adv_sub"),
+            extras=[("0", t("results.adv_back"))],
         )
-        raw = ask_line("  ayar no (0=geri): ")
+        raw = ask_line(f"  {t('settings.adv_pick')}")
         if raw in {"", "0"}:
             return
         pick = _pick_index(raw, len(SPECS))
         if pick is None or pick == 0:
-            print("  gecersiz secim.")
-            ask_line("  [Enter] devam... ")
+            print(f"  {t('settings.invalid')}")
+            ask_line(f"  {t('enter.continue')}")
             continue
         _edit_setting(args, SPECS[pick - 1])
         save_settings(args)
 
 
 def _menu_settings(args) -> None:
+    from .i18n import t
     from .settings import (
         SIMPLE_SPECS,
         apply_defaults,
@@ -439,10 +456,15 @@ def _menu_settings(args) -> None:
         clear_screen()
         print_settings_screen(
             simple_rows(args),
-            subtitle="numara: ac/kapa veya hiz degistir",
-            extras=[("A", "gelismis (gerekmezse dokunma)"), ("R", "varsayilana sifirla"), ("0", "menuye don")],
+            title=t("settings.title"),
+            subtitle=t("settings.subtitle"),
+            extras=[
+                ("A", t("settings.advanced")),
+                ("R", t("settings.reset")),
+                ("0", t("settings.back")),
+            ],
         )
-        raw = ask_line("  secim: ")
+        raw = ask_line(f"  {t('settings.pick')}")
         if raw in {"", "0"}:
             return
         if raw.lower() in {"r", "reset", "sifirla"}:
@@ -454,8 +476,8 @@ def _menu_settings(args) -> None:
             continue
         pick = _pick_index(raw, len(SIMPLE_SPECS))
         if pick is None or pick == 0:
-            print("  gecersiz secim.")
-            ask_line("  [Enter] devam... ")
+            print(f"  {t('settings.invalid')}")
+            ask_line(f"  {t('enter.continue')}")
             continue
         spec = SIMPLE_SPECS[pick - 1]
         if spec["kind"] == "profile":
@@ -496,31 +518,42 @@ def _menu_upgrade() -> None:
     ask_line(f"  {t('enter.menu')}")
 
 
-def _menu_language(args, *, force: bool = False, show_banner: bool = True) -> str:
+def _menu_language(args, *, force: bool = False, required: bool = False, show_banner: bool = True) -> str:
     from .i18n import get_language, set_language, t
     from .settings import save_settings
     from .terminal import clear_screen
     from .tui import ask_line, print_banner
 
-    if show_banner:
-        clear_screen()
-        print_banner(compact=False)
-    print()
-    print(f"  {t('lang.title')}")
-    print(f"  {t('lang.ask')}")
-    print()
-    print(f"    [1]  {t('lang.tr')}")
-    print(f"    [2]  {t('lang.en')}")
-    print()
-    raw = ask_line("  1/2: ")
-    if raw == "2" or raw.lower() in {"en", "english"}:
-        lang = set_language("en")
-    elif raw == "1" or raw.lower() in {"tr", "turkce", "turkish"}:
-        lang = set_language("tr")
-    elif not force:
-        lang = get_language()
-    else:
-        lang = get_language()
+    lang = get_language()
+    while True:
+        if show_banner:
+            clear_screen()
+            print_banner(compact=False)
+        print()
+        print(f"  {t('lang.title')}")
+        print(f"  {t('lang.ask')}")
+        print()
+        print(f"    [1]  {t('lang.tr')}")
+        print(f"    [2]  {t('lang.en')}")
+        print()
+        try:
+            raw = ask_line("  1/2: ")
+        except KeyboardInterrupt:
+            if required:
+                raise
+            raw = ""
+        choice = (raw or "").strip().lower()
+        if choice in {"2", "en", "english"}:
+            lang = set_language("en")
+            break
+        if choice in {"1", "tr", "turkce", "turkish", "türkçe"}:
+            lang = set_language("tr")
+            break
+        if not required and not force:
+            lang = get_language()
+            break
+        print(f"  {t('lang.need')}")
+        show_banner = True
     args.language = lang
     save_settings(args)
     print(f"  {t('lang.saved', lang=lang)}")
@@ -531,7 +564,7 @@ def _menu_language(args, *, force: bool = False, show_banner: bool = True) -> st
 
 def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None:
     from .i18n import set_language
-    from .settings import cli_overrides, language_initialized, save_settings
+    from .settings import cli_overrides, language_initialized
 
     locked = "language" in cli_overrides(argv or [])
     if locked and getattr(args, "language", None):
@@ -541,11 +574,14 @@ def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None
         set_language(getattr(args, "language", None) or "tr")
         return
     if use_tui:
-        args.language = _menu_language(args, force=False, show_banner=False)
-        save_settings(args)
+        args.language = _menu_language(args, force=False, required=True, show_banner=False)
         return
     args.language = "tr"
     set_language("tr")
+
+
+def _menu_loop(args, use_tui: bool) -> int:
+    from .i18n import t
     from .settings import settings_summary
     from .tui import ask_line, ask_target, show_menu
 
@@ -554,13 +590,9 @@ def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None
         try:
             choice = ask_line("")
         except KeyboardInterrupt:
-            from .i18n import t
-
             print(f"\n  {t('menu.bye')}")
             return 0
         if choice in {"0", "q", "Q", "exit", "cikis"}:
-            from .i18n import t
-
             print(f"  {t('menu.bye')}")
             return 0
         if choice == "1":
@@ -570,11 +602,11 @@ def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None
             scan_tui = bool(use_tui) and not bool(args.quiet)
             code = _run_one_scan(args, domain, scan_tui)
             if code == 2:
-                ask_line("  [Enter] menuye don... ")
+                ask_line(f"  {t('enter.menu')}")
                 continue
             if code not in (0, 130):
                 return code
-            ask_line("  [Enter] menuye don... ")
+            ask_line(f"  {t('enter.menu')}")
             continue
         if choice == "2":
             _menu_view_results(args.output or "results")
@@ -586,14 +618,20 @@ def _ensure_language(args, use_tui: bool, argv: list[str] | None = None) -> None
             _menu_upgrade()
             continue
         if choice == "5":
-            _menu_language(args, force=True)
+            _menu_language(args, force=True, show_banner=True)
             continue
-        from .i18n import t
-
         print(f"  {t('menu.invalid')}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        return 130
+
+
+def _main(argv: list[str] | None = None) -> int:
     _configure_stdio()
     _disable_tls_warnings()
     parser = build_parser()
@@ -617,9 +655,12 @@ def main(argv: list[str] | None = None) -> int:
         if not domain:
             try:
                 domain = input("Domain: ").strip()
-            except EOFError:
+            except (EOFError, UnicodeDecodeError):
                 domain = ""
             if not domain:
-                print("A root domain is required, e.g. python main.py example.com", file=sys.stderr)
+                from .i18n import t
+                from .terminal import python_cmd
+
+                print(t("cli.need_domain", cmd=python_cmd() + " main.py"), file=sys.stderr)
                 return 2
     return _run_one_scan(args, domain, use_tui and not bool(args.quiet))

@@ -31,13 +31,16 @@ def _check_deps() -> None:
 
 
 def main() -> None:
-    _check_deps()
-    from adminfinder.terminal import configure_terminal
+    try:
+        _check_deps()
+        from adminfinder.terminal import configure_terminal
 
-    configure_terminal()
-    from adminfinder.cli import main as cli_main
+        configure_terminal()
+        from adminfinder.cli import main as cli_main
 
-    raise SystemExit(cli_main())
+        raise SystemExit(cli_main())
+    except KeyboardInterrupt:
+        raise SystemExit(130)
 
 
 if __name__ == "__main__":

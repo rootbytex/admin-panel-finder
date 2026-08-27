@@ -1,6 +1,2 @@
 # Webmin CGI only.
-/session_login.cgi
-/webmin/session_login.cgi
-/sysinfo.cgi
 /acl/login.cgi
-/usermin/session_login.cgi

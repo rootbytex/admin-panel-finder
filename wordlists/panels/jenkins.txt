@@ -1,7 +1,5 @@
 # Jenkins controller only.
-/jenkins/login
 /jenkins/loginError
-/jenkins/manage
 /jenkins/computer
 /jenkins/script
 /asynchPeople

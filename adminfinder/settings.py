@@ -82,20 +82,14 @@ SPEED_PROFILES: dict[str, dict[str, Any]] = {
     "dikkatli": {"threads": 16, "host_concurrency": 4, "rate": 20.0, "timeout": 5.0},
 }
 _PROFILE_ORDER = ("normal", "hizli", "dikkatli")
-_PROFILE_HINT = {
-    "normal": "varsayilan — 64 thread, 80 req/sn",
-    "hizli": "daha hizli — 96 thread, 120 req/sn",
-    "dikkatli": "hedefi yormaz — 16 thread, 20 req/sn",
-    "ozel": "gelismisten elle ayarlandi",
-}
 
 SIMPLE_SPECS: tuple[dict[str, Any], ...] = (
-    {"key": "_speed", "label": "hiz", "kind": "profile", "hint": "normal / hizli / dikkatli"},
-    {"key": "language", "label": "dil", "kind": "lang", "hint": "tr / en"},
-    {"key": "verbose", "label": "detayli log", "kind": "bool", "hint": "her HTTP istegini yaz"},
-    {"key": "resume", "label": "kalan yerden", "kind": "bool", "hint": "biten hostlari atla"},
-    {"key": "only_admin_hosts", "label": "sadece admin host", "kind": "bool", "hint": "apex/www + admin*"},
-    {"key": "exclude_cdn", "label": "cdn atla", "kind": "bool", "hint": "cdn/static/img"},
+    {"key": "_speed", "label": "hiz", "label_key": "label.speed", "kind": "profile", "hint": "normal / hizli / dikkatli", "hint_key": "hint.speed"},
+    {"key": "language", "label": "dil", "label_key": "label.language", "kind": "lang", "hint": "tr / en", "hint_key": "hint.language"},
+    {"key": "verbose", "label": "detayli log", "label_key": "label.verbose", "kind": "bool", "hint": "her HTTP istegini yaz", "hint_key": "hint.verbose"},
+    {"key": "resume", "label": "kalan yerden", "label_key": "label.resume", "kind": "bool", "hint": "biten hostlari atla", "hint_key": "hint.resume"},
+    {"key": "only_admin_hosts", "label": "sadece admin host", "label_key": "label.only_admin", "kind": "bool", "hint": "apex/www + admin*", "hint_key": "hint.only_admin"},
+    {"key": "exclude_cdn", "label": "cdn atla", "label_key": "label.exclude_cdn", "kind": "bool", "hint": "cdn/static/img", "hint_key": "hint.exclude_cdn"},
     {"key": "search_discovery", "label": "search-discovery", "kind": "bool", "hint": "aday URL (kapsam ici)"},
     {"key": "js_discovery", "label": "js-discovery", "kind": "bool", "hint": "HTML/JS path kesfi"},
 )
@@ -147,8 +141,24 @@ def settings_path() -> str:
     return str(config_dir() / SETTINGS_NAME)
 
 
+def spec_label(spec: dict[str, Any]) -> str:
+    from .i18n import t
+
+    key = spec.get("label_key")
+    return t(str(key)) if key else str(spec["label"])
+
+
+def spec_hint(spec: dict[str, Any]) -> str:
+    from .i18n import t
+
+    key = spec.get("hint_key")
+    return t(str(key)) if key else str(spec.get("hint") or "")
+
+
 def _onoff(value: Any) -> str:
-    return "acik" if bool(value) else "kapali"
+    from .i18n import t
+
+    return t("on") if bool(value) else t("off")
 
 
 def _spec_kind(key: str) -> str:
@@ -202,10 +212,14 @@ def format_value(key: str, value: Any) -> str:
         return _onoff(value)
     if kind == "list":
         items = [str(item).strip() for item in (value or []) if str(item).strip()]
-        return ",".join(items) if items else "(yok)"
+        from .i18n import t
+
+        return ",".join(items) if items else t("none")
     if key in {"proxy", "scope_file", "output"}:
+        from .i18n import t
+
         text = str(value or "").strip()
-        return text if text else ("(yok)" if key != "output" else "results")
+        return text if text else (t("none") if key != "output" else "results")
     if kind == "float":
         try:
             number = float(value)
@@ -312,9 +326,18 @@ def save_settings(args: Any, path: str | None = None) -> str:
     target = path or settings_path()
     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
     payload = snapshot(args)
-    with open(target, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
+    tmp = target + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     return target
 
 
@@ -425,10 +448,12 @@ def setting_rows(args: Any, specs: tuple[dict[str, Any], ...] | None = None) -> 
     for idx, spec in enumerate(specs or SPECS, start=1):
         key = spec["key"]
         if key == "_speed":
+            from .i18n import t
+
             name = detect_speed_profile(args)
-            rows.append((idx, spec["label"], name, _PROFILE_HINT.get(name, spec["hint"])))
+            rows.append((idx, spec_label(spec), t(f"profile.{name}"), t(f"profile.hint.{name}")))
             continue
-        rows.append((idx, spec["label"], format_value(key, data[key]), spec["hint"]))
+        rows.append((idx, spec_label(spec), format_value(key, data[key]), spec_hint(spec)))
     return rows
 
 
@@ -437,20 +462,25 @@ def simple_rows(args: Any) -> list[tuple[int, str, str, str]]:
 
 
 def settings_summary(args: Any) -> str:
-    bits = [f"hiz {detect_speed_profile(args)}"]
+    from .i18n import t
+
+    name = detect_speed_profile(args)
+    bits = [f"{t('label.speed')} {t(f'profile.{name}')}"]
     if args.only_admin_hosts:
-        bits.append("sadece admin")
+        bits.append(t("summary.admin_only"))
     if args.resume:
-        bits.append("resume")
+        bits.append(t("label.resume"))
     if args.verbose:
-        bits.append("detay")
+        bits.append(t("summary.detail"))
     if args.exclude_cdn:
-        bits.append("cdn atla")
+        bits.append(t("summary.skip_cdn"))
     return " | ".join(bits)
 
 
 def equivalent_command(args: Any, domain: str = "HEDEF") -> str:
-    parts = ["python", "main.py", domain]
+    from .terminal import python_cmd
+
+    parts = [python_cmd(), "main.py", domain]
     data = snapshot(args)
     if data["threads"] != DEFAULTS["threads"]:
         parts += ["--threads", str(data["threads"])]

@@ -75,7 +75,56 @@ def to_in_scope_paths(urls: list[str], scope: ScopeEngine, source: str = "search
     return paths
 
 
+def candidates_from_search_html(
+    html: str,
+    scope: ScopeEngine,
+    *,
+    limit: int = 40,
+) -> list[str]:
+    """search result → normalize → scope check → dedupe → candidate paths.
+
+    Out-of-scope hosts are recorded by ScopeEngine and never returned for probing.
+    Results are candidates only — never treated as confirmed panels.
+    """
+    urls = extract_result_urls(html)
+    paths = to_in_scope_paths(urls, scope, source="search")
+    return paths[: max(1, int(limit))]
+
+
 def fetch_search_paths(root: str, scope: ScopeEngine, timeout: float = 6.0, limit: int = 40) -> list[str]:
+    """Optional candidate source. Failures never abort the scan. Out-of-scope URLs are recorded, not probed."""
+    try:
+        import requests
+    except Exception as extra:
+        log.info("search-discovery skipped: %s", extra)
+        return []
+    collected: list[str] = []
+    seen: set[str] = set()
+    headers = {"User-Agent": "AdminPanelFinder/2.3 (authorized recon; candidate discovery)"}
+    for query in search_queries(root)[:2]:
+        url = "https://html.duckduckgo.com/html/"
+        try:
+            resp = requests.post(
+                url,
+                data={"q": query},
+                timeout=(3.0, min(5.0, timeout)),
+                headers=headers,
+            )
+            if resp.status_code != 200:
+                log.info("search-discovery HTTP %s", resp.status_code)
+                continue
+            for path in candidates_from_search_html(resp.text, scope, limit=limit):
+                key = path.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                collected.append(path)
+                if len(collected) >= limit:
+                    return collected
+        except Exception as extra:
+            log.info("search-discovery skipped: %s", extra)
+            continue
+    return collected
     """Optional candidate source. Failures never abort the scan. Out-of-scope URLs are recorded, not probed."""
     try:
         import requests

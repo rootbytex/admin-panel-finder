@@ -135,6 +135,8 @@ class CorrelationEngine:
                 item.evidence_detail = _uniq((existing.evidence_detail or []) + (item.evidence_detail or []))
                 if not item.redirect_chain:
                     item.redirect_chain = existing.redirect_chain
+                if not item.discovery_source:
+                    item.discovery_source = existing.discovery_source
                 grouped[key] = item
             else:
                 existing.evidence = _uniq(existing.evidence + item.evidence)

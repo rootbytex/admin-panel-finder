@@ -44,8 +44,9 @@ class EndpointDiscovery:
         self.js = JSAnalyzer(scope)
         self._seen: set[str] = set()
         self._queue: list[str] = []
+        self.sources: dict[str, str] = {}
 
-    def add_path(self, path: str) -> bool:
+    def add_path(self, path: str, source: str = "html") -> bool:
         normalized = normalize_path(path)
         if not normalized or not self._interesting(normalized):
             return False
@@ -56,6 +57,7 @@ class EndpointDiscovery:
             return False
         self._seen.add(key)
         self._queue.append(normalized)
+        self.sources[key] = source
         return True
 
     def from_html(self, html: HTMLAnalysis, base_url: str) -> list[str]:
@@ -63,11 +65,11 @@ class EndpointDiscovery:
         blobs = list(html.links) + list(html.scripts) + list(html.stylesheets)
         for raw in blobs:
             path = self._to_in_scope_path(raw, base_url)
-            if path and self.add_path(path):
+            if path and self.add_path(path, "html"):
                 added.append(path)
         for form in html.forms:
             path = self._to_in_scope_path(form.action, base_url)
-            if path and self.add_path(path):
+            if path and self.add_path(path, "html"):
                 added.append(path)
         return added
 
@@ -75,26 +77,33 @@ class EndpointDiscovery:
         added: list[str] = []
         extracted = self.js.extract(text or "", base_url=base_url)
         for path in extracted.paths:
-            if self.add_path(path):
+            if self.add_path(path, "javascript"):
                 added.append(path)
         for match in _PATH_RE.findall(text or ""):
-            if self.add_path(match) and match not in added:
+            if self.add_path(match, "javascript") and match not in added:
                 added.append(match)
         for url in _ABS_RE.findall(text or ""):
             path = self._to_in_scope_path(url, base_url)
-            if path and self.add_path(path) and path not in added:
+            if path and self.add_path(path, "javascript") and path not in added:
                 added.append(path)
         return added
 
     def from_js(self, extraction: JSExtraction) -> list[str]:
         added: list[str] = []
         for path in extraction.paths:
-            if self.add_path(path):
+            if self.add_path(path, "javascript"):
                 added.append(path)
         return added
 
-    def candidates(self) -> list[str]:
-        return list(self._queue)
+    def candidates(self, source: str | None = None) -> list[str]:
+        if not source:
+            return list(self._queue)
+        wanted = source.lower()
+        return [
+            path
+            for path in self._queue
+            if self.sources.get((path.rstrip("/") or "/").lower()) == wanted
+        ]
 
     def script_urls(self, html: HTMLAnalysis, base_url: str, limit: int = 8) -> list[str]:
         urls: list[str] = []

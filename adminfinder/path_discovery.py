@@ -4,8 +4,13 @@ from urllib.parse import urljoin
 
 from .cms import CMSDetector, CMSResult
 from .constants import GENERIC_ADMIN_PATHS
-from .framework_paths import expand_framework_paths, infer_prefixes
 from .models import ProbeResult
+from .smart_path import (
+    canonical_source,
+    directory_seeds,
+    framework_prefix_paths,
+    path_key,
+)
 from .wordlists import load_admin_paths, load_family_paths, normalize_path
 
 
@@ -19,6 +24,8 @@ PRIORITY_PATH_HINTS = (
     "/owa",
     "/index.php/admin",
     "/index.php/login",
+    "/index/admin",
+    "/index/login",
     "/admin/login",
     "/user/login",
     "/account/login",
@@ -38,6 +45,17 @@ PRIORITY_PATH_HINTS = (
     "/manager/html",
 )
 
+CMS_PRIORITY_HINTS = {
+    "wordpress": ("wp-login", "wp-admin"),
+    "joomla": ("/administrator",),
+    "drupal": ("/user/login", "/admin/config"),
+    "codeigniter": ("/index.php/admin", "/index.php/login", "/index/admin", "/index/login"),
+    "laravel": ("/horizon", "/nova", "/filament", "/login"),
+    "django": ("/admin/login", "/django-admin"),
+    "cpanel": ("/cpanel", "/whm"),
+    "phpmyadmin": ("/phpmyadmin", "/pma"),
+}
+
 
 class PathDiscovery:
     def __init__(self) -> None:
@@ -46,8 +64,12 @@ class PathDiscovery:
         self.sources: dict[str, str] = {}
 
     def source_of(self, path: str) -> str:
-        key = (normalize_path(path).rstrip("/") or "/").lower()
-        return self.sources.get(key, "wordlist")
+        return canonical_source(self.sources.get(path_key(path), "wordlist"))
+
+    def remember(self, path: str, source: str) -> None:
+        key = path_key(path)
+        if key and key not in self.sources:
+            self.sources[key] = canonical_source(source)
 
     def paths_for(
         self,
@@ -55,6 +77,8 @@ class PathDiscovery:
         extra: list[str] | None = None,
         *,
         html_paths: list[str] | None = None,
+        js_paths: list[str] | None = None,
+        search_paths: list[str] | None = None,
         framework_detection: bool = True,
     ) -> list[str]:
         ordered: list[str] = []
@@ -62,33 +86,34 @@ class PathDiscovery:
 
         def add(path: str, source: str) -> None:
             normalized = normalize_path(path)
-            key = (normalized.rstrip("/") or "/").lower()
+            key = path_key(normalized)
             if not normalized or key in seen:
                 return
             seen.add(key)
             ordered.append(normalized)
-            self.sources[key] = source
+            self.sources[key] = canonical_source(source)
 
+        cms_name = cms.name if cms else None
         if cms and cms.admin_paths:
             for path in cms.admin_paths:
-                add(path, "cms")
-        if cms and cms.name:
-            for path in load_family_paths(cms.name):
-                add(path, "cms")
-            if framework_detection:
-                prefixes = infer_prefixes(html_paths)
-                for path in expand_framework_paths(cms.name, extra_prefixes=prefixes):
-                    add(path, "framework")
-        elif framework_detection:
-            prefixes = infer_prefixes(html_paths)
-            if prefixes:
-                for path in expand_framework_paths("codeigniter", extra_prefixes=prefixes):
-                    add(path, "framework")
+                add(path, "framework")
+        if cms_name:
+            for path in load_family_paths(cms_name):
+                add(path, "framework")
+        if framework_detection:
+            for path in framework_prefix_paths(cms_name, html_paths):
+                add(path, "framework")
+        for path in search_paths or []:
+            add(path, "search")
+        for path in js_paths or []:
+            add(path, "javascript")
         for path in extra or []:
-            add(path, "discovery")
+            add(path, "html")
+        for path in directory_seeds():
+            add(path, "wordlist")
         for path in self.generic or GENERIC_ADMIN_PATHS:
             add(path, "wordlist")
-        return prioritize_paths(ordered)
+        return prioritize_paths(ordered, cms_name=cms_name)
 
     def should_probe_cms_family(self, cms: CMSResult, family: str) -> bool:
         if not cms.name:
@@ -98,13 +123,18 @@ class PathDiscovery:
         )
 
 
-def prioritize_paths(paths: list[str]) -> list[str]:
-    def score(path: str) -> tuple[int, str]:
+def prioritize_paths(paths: list[str], cms_name: str | None = None) -> list[str]:
+    boost = CMS_PRIORITY_HINTS.get((cms_name or "").lower(), ())
+
+    def score(path: str) -> tuple[int, int, str]:
         lower = path.lower()
+        for idx, hint in enumerate(boost):
+            if hint in lower:
+                return (0, idx, lower)
         for idx, hint in enumerate(PRIORITY_PATH_HINTS):
             if hint in lower:
-                return (idx, lower)
-        return (len(PRIORITY_PATH_HINTS) + 1, lower)
+                return (1, idx, lower)
+        return (2, len(PRIORITY_PATH_HINTS) + 1, lower)
 
     return sorted(paths, key=score)
 

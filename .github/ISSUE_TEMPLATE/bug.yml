@@ -1,0 +1,79 @@
+name: Bug
+description: The admin panel finder crashes, mis-detects, or fails on an OS
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for bugs **in this tool** (scanner, TUI, upgrade, reports).
+
+        Do **not** paste passwords, cookies, API keys, or private customer URLs. Use `example.com`.
+
+        If the issue is a missing `/wp-admin` style path, use the **Wordlist** template instead.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      description: Where you ran `main.py`
+      options:
+        - Windows (cmd.exe)
+        - Windows (PowerShell / Windows Terminal)
+        - Linux
+        - macOS
+        - Termux (Android)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Output of `python -V` or `python3 -V`
+      placeholder: "Python 3.12.x"
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Tool version
+      description: Banner version or git commit (e.g. 2.3.1)
+      placeholder: "2.3.1"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it broke
+      options:
+        - Start / language / main menu
+        - Scan (DNS, HTTP, paths)
+        - Results viewer
+        - Settings
+        - GitHub upgrade
+        - Reports (HTML / JSON / CSV)
+        - Install / dependencies
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Expected vs actual. Paste the traceback if there is one (no secrets).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands. Example `python3 main.py example.com --plain`
+      placeholder: |
+        1. python3 main.py
+        2. Choose language 1
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Optional. Terminal type, `pip freeze` snippet, screenshot of the TUI (no live targets).

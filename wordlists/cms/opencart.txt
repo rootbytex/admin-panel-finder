@@ -3,4 +3,3 @@
 /admin/index.php?route=startup/login
 /index.php?route=common/login
 /index.php?route=account/login
-/catalog/admin

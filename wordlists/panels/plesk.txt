@@ -1,7 +1,3 @@
 # Plesk login scripts only.
-/login_up.php
-/login_up.php3
-/smb/auth/login
 /enterprise/login.php
 /admin/sso.php
-/plesk-stat

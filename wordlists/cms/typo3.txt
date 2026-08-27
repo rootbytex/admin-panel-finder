@@ -1,6 +1,4 @@
 # TYPO3 backend only.
-/typo3
-/typo3/index.php
 /typo3/install.php
 /typo3/sysext
 /typo3conf

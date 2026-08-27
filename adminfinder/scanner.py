@@ -41,6 +41,7 @@ from .models import (
 )
 from .passive import fetch_crt_hosts, fetch_wayback_paths
 from .path_discovery import PathDiscovery
+from .smart_path import expand_from_bases, is_expandable_base, path_key as smart_key
 from .port_probe import PortProbe
 from .progress import LiveDisplay
 from .rate_limit import HostLimiter, RateLimiter
@@ -387,7 +388,9 @@ class Scanner:
             return found
         self.live.phase(f"HTTP taramasi: {host.hostname} portlar={open_ports}")
         for port in open_ports:
-            schemes = PORT_SCHEMES.get(port, ("http", "https"))
+            schemes = PORT_SCHEMES.get(port)
+            if not schemes:
+                schemes = ("https",) if int(port) in {443, 8443, 9443, 2083, 2087, 2096} else ("http",)
             for scheme in schemes:
                 if self.stop.is_set() or self._timed_out():
                     return found
@@ -503,26 +506,29 @@ class Scanner:
                 extra_js = self.js.extract(script.body_text, base_url=base.url)
                 endpoints.from_js(extra_js)
                 discovered_paths.extend(extra_js.paths)
-        discovered_paths.extend(endpoints.candidates())
-        if self._search_paths:
-            discovered_paths.extend(self._search_paths)
+        html_extra = endpoints.candidates("html")
+        js_extra = list(js.paths) + endpoints.candidates("javascript")
+        extra_paths = list(html_extra)
+        extra_paths.extend(endpoints.candidates())
         if self._wayback_paths:
-            discovered_paths.extend(self._wayback_paths)
+            extra_paths.extend(self._wayback_paths)
         if self._want_robots(host):
             robots_url = urljoin(origin + "/", "robots.txt")
             sitemap_url = urljoin(origin + "/", "sitemap.xml")
             robots, sitemap = self.http.get_many([robots_url, sitemap_url])
             if not self.soft404.is_soft_404(robots, baseline) and not looks_like_404_title(robots.title):
-                discovered_paths.extend(self._parse_robots(robots, origin, dns, extra_hosts))
+                extra_paths.extend(self._parse_robots(robots, origin, dns, extra_hosts))
             if not self.soft404.is_soft_404(sitemap, baseline) and not looks_like_404_title(sitemap.title):
-                discovered_paths.extend(self._parse_sitemap(sitemap, dns, extra_hosts))
+                extra_paths.extend(self._parse_sitemap(sitemap, dns, extra_hosts))
 
         cms = self.cms.detect(base, html=html, favicon_hash=favicon_hash, asset_paths=asset_paths)
         cms = self._merge_cms_from_headers(base, cms)
         path_list = self.paths.paths_for(
             cms,
-            extra=discovered_paths,
-            html_paths=list(html.links) + list(html.scripts) + discovered_paths,
+            extra=extra_paths,
+            html_paths=list(html.links) + list(html.scripts) + extra_paths,
+            js_paths=js_extra,
+            search_paths=self._search_paths,
             framework_detection=self.config.framework_detection,
         )
 
@@ -538,6 +544,53 @@ class Scanner:
 
         workers = max(1, min(24, self.config.threads, max(8, self.config.host_concurrency * 2)))
         self.live.phase(f"path taramasi: {host.hostname} ({len(path_list)} path)")
+        expandable = self._probe_path_list(
+            origin,
+            path_list,
+            cms=cms,
+            baseline=baseline,
+            favicon_hash=favicon_hash,
+            favicon_hit=favicon_hit,
+            asset_paths=asset_paths,
+            workers=workers,
+        )
+        if self.config.discovery_depth >= 1 and expandable:
+            already = {smart_key(item) for item in path_list}
+            smart = expand_from_bases(
+                expandable,
+                already=already,
+                max_candidates=max(8, min(64, self.config.js_max_candidates)),
+                max_depth=max(1, self.config.discovery_depth),
+            )
+            for child in smart:
+                self.paths.remember(child, "smart_path")
+            if smart:
+                self.live.phase(f"smart-path: {host.hostname} ({len(smart)} aday)")
+                self._probe_path_list(
+                    origin,
+                    smart,
+                    cms=cms,
+                    baseline=baseline,
+                    favicon_hash=favicon_hash,
+                    favicon_hit=favicon_hit,
+                    asset_paths=asset_paths,
+                    workers=workers,
+                )
+        return extra_hosts
+
+    def _probe_path_list(
+        self,
+        origin: str,
+        path_list: list[str],
+        *,
+        cms,
+        baseline,
+        favicon_hash,
+        favicon_hit: bool,
+        asset_paths: list[str],
+        workers: int,
+    ) -> list[str]:
+        expandable: list[str] = []
         self.live.begin_http(len(path_list))
         idx = 0
         while idx < len(path_list):
@@ -546,26 +599,22 @@ class Scanner:
             chunk = path_list[idx : idx + workers]
             idx += workers
             planned: list[tuple[str, str]] = []
-            outcomes: dict[str, str] = {}
             for path in chunk:
                 url = urljoin(origin + "/", path.lstrip("/"))
                 if self.stop.is_set() or self._timed_out():
-                    outcomes[path] = "skip"
                     continue
                 if not self.scope.url_in_scope(url):
                     host_name = hostname_from_url(url)
                     if host_name:
                         self.scope.check_host(host_name, "path", url=url)
-                    outcomes[path] = "skip"
                     continue
                 if not self._mark_url(url):
-                    outcomes[path] = "skip"
                     continue
                 planned.append((path, url))
             probes = self.http.get_many([item[1] for item in planned]) if planned else []
             for (path, _url), probe in zip(planned, probes):
                 try:
-                    outcomes[path] = self._finish_path_probe(
+                    landing = self._finish_path_probe(
                         probe,
                         path=path,
                         cms=cms,
@@ -575,10 +624,13 @@ class Scanner:
                         asset_paths=asset_paths,
                         discovery_source=self.paths.source_of(path),
                     )
+                    if landing is not None and is_expandable_base(
+                        path, status=landing.status, soft_404=bool(landing.soft_404)
+                    ):
+                        expandable.append(path)
                 except Exception as extra_exc:
                     self._error(f"{origin} path: {extra_exc}")
-                    outcomes[path] = "skip"
-        return extra_hosts
+        return expandable
 
     def _finish_path_probe(
         self,
@@ -591,13 +643,13 @@ class Scanner:
         favicon_hit: bool,
         asset_paths: list[str],
         discovery_source: str = "wordlist",
-    ) -> str:
+    ) -> ProbeResult | None:
         hops = [probe]
         if probe.error == "duplicate":
-            return "skip"
+            return None
         if probe.status in (301, 302, 303, 307, 308) and probe.location:
             if canonical_host_redirect(probe.url, probe.location):
-                return "soft"
+                return None
             nxt = self.redirects.next_url(probe.url, probe.location)
             if nxt and self.redirects.looks_admin([probe.url, nxt]):
                 hops = follow_in_scope(self.http.get, probe, self.redirects, max_hops=1)
@@ -618,11 +670,11 @@ class Scanner:
         landing.soft_404 = is_soft
         if is_soft and landing.status not in (401, 403, 301, 302, 303, 307, 308):
             if not (page_html and page_html.has_password_form):
-                return "soft"
+                return landing
         if landing.status in (301, 302, 303, 307, 308) and canonical_host_redirect(landing.url, landing.location):
-            return "soft"
+            return None
         if self._duplicate_signature(landing):
-            return "skip"
+            return landing
         admin_redirect = self.redirects.looks_admin(landing.redirect_chain or [landing.url])
         self._consider_finding(
             landing,
@@ -635,7 +687,7 @@ class Scanner:
             admin_redirect=admin_redirect,
             discovery_source=discovery_source,
         )
-        return "hit"
+        return landing
 
     def _consider_finding(
         self,
@@ -683,8 +735,7 @@ class Scanner:
         with self._lock:
             existing = self._sig_index.get(key)
             if existing and existing != canon:
-                # collapse identical error templates
-                if probe.status in (200, 404) and not probe.location:
+                if probe.status == 404 and not probe.location:
                     return True
             self._sig_index[key] = canon
         return False

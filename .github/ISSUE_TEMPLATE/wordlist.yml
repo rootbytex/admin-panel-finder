@@ -1,0 +1,59 @@
+name: Wordlist
+description: Add unique CMS, panel, or framework admin/login paths
+title: "[wordlist] "
+labels: ["wordlist"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Add **product-specific** paths for this **CMS login scanner** / **cPanel finder** / **WordPress admin finder**.
+
+        Shared paths like `/admin` and `/login` already live in `wordlists/admin_paths.txt`. Do **not** duplicate them.
+
+        One product per issue when possible.
+  - type: dropdown
+    id: family
+    attributes:
+      label: Wordlist family
+      options:
+        - CMS (`wordlists/cms/`)
+        - Hosting / app panel (`wordlists/panels/`)
+        - Framework (`wordlists/frameworks/`)
+        - Generic admin paths (`wordlists/admin_paths.txt`)
+        - Subdomain labels (`wordlists/subdomains.txt`)
+        - New product file (does not exist yet)
+    validations:
+      required: true
+  - type: input
+    id: product
+    attributes:
+      label: Product name
+      placeholder: WordPress, cPanel, Grafana, CodeIgniter, …
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Paths to add
+      description: One path per line. Must be unique to this product (e.g. `/wp-login.php`, `/cpanel`, `/typo3/`).
+      placeholder: |
+        /wp-login.php
+        /wp-admin/install.php
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why these paths are specific
+      description: Official docs or a lab you own. No dumps from unauthorized scans.
+    validations:
+      required: true
+  - type: checkboxes
+    id: unique
+    attributes:
+      label: Uniqueness
+      options:
+        - label: I checked these paths are not already in `wordlists/admin_paths.txt` or another family file
+          required: true
+        - label: These are GET/HEAD URLs, not exploits or default passwords
+          required: true

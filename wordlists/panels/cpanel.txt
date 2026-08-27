@@ -1,9 +1,4 @@
 # cPanel/WHM session and skins only.
 /cpsess
-/frontend/paper_lantern
-/frontend/jupiter
-/frontend/x3
-/cpanelwebcall
 /scripts/command
-/WHM
 /whostmgr

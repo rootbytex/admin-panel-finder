@@ -7,6 +7,7 @@ import socket
 from functools import lru_cache
 
 from .dns_engine import make_resolver
+from .i18n import t
 from .scope import normalize_domain
 
 _BLOCKED_TLD = frozenset({"local", "invalid", "localhost", "onion", "i2p"})
@@ -16,7 +17,7 @@ def looks_like_domain(value: str) -> tuple[str, str]:
     """Return (normalized_host, error). error is empty when the shape is a domain."""
     host = normalize_domain(value)
     if not host:
-        return "", "ornekteki gibi yaz: example.com"
+        return "", t("target.bad_shape")
     if host.startswith("*."):
         host = host[2:]
     if host.startswith("www.") and host.count(".") >= 2:
@@ -29,24 +30,24 @@ def looks_like_domain(value: str) -> tuple[str, str]:
     except ValueError:
         is_ip = False
     if is_ip or host.replace(".", "").isdigit():
-        return "", "bu bir site degil. ornekteki gibi yaz: example.com"
+        return "", t("target.not_site")
     if " " in host or "/" in host:
-        return "", "ornekteki gibi yaz: example.com"
+        return "", t("target.bad_shape")
     labels = [part for part in host.split(".") if part]
     if len(labels) < 2:
-        return "", "ornekteki gibi yaz: example.com"
+        return "", t("target.bad_shape")
     tld = labels[-1]
     if tld.startswith("xn--"):
         pass
     elif not tld.isalpha() or len(tld) < 2:
-        return "", "ornekteki gibi yaz: example.com"
+        return "", t("target.bad_shape")
     if tld in _BLOCKED_TLD:
-        return "", "ornekteki gibi yaz: example.com"
+        return "", t("target.bad_shape")
     for label in labels:
         if not label.replace("-", "").replace("_", "").isalnum():
-            return "", "ornekteki gibi yaz: example.com"
+            return "", t("target.bad_shape")
         if label.isdigit() and label == labels[-1]:
-            return "", "ornekteki gibi yaz: example.com"
+            return "", t("target.bad_shape")
     return host, ""
 
 
@@ -93,8 +94,5 @@ def validate_target(value: str, *, resolve: bool = True) -> tuple[str, str]:
     if not resolve:
         return host, ""
     if not domain_resolves(host):
-        return (
-            "",
-            f"'{host}' icin DNS kaydi yok. ornekteki gibi yaz: example.com",
-        )
+        return "", t("target.no_dns", host=host)
     return host, ""

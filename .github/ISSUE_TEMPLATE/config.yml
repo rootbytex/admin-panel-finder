@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security policy
+    url: https://github.com/rootbytex/admin-panel-finder/blob/main/SECURITY.md
+    about: Vulnerability in this admin panel finder itself (updater, scope bypass, leaked secrets) — not a login you found on a client site.
+  - name: Contributing guide
+    url: https://github.com/rootbytex/admin-panel-finder/blob/main/CONTRIBUTING.md
+    about: How to add unique CMS / cPanel / WordPress paths, fingerprints, and patches.
+  - name: Code of conduct
+    url: https://github.com/rootbytex/admin-panel-finder/blob/main/CODE_OF_CONDUCT.md
+    about: How we expect issues and pull requests to be written.
+  - name: Documentation (README)
+    url: https://github.com/rootbytex/admin-panel-finder/blob/main/README.md
+    about: Install, menu, flags, wordlists, and reports for this login/CMS panel scanner.

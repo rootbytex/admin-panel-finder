@@ -1,15 +1,8 @@
 # WordPress-only paths (generic /admin /login live in admin_paths.txt).
-/wp-login.php
 /wp-login.php?action=lostpassword
 /wp-admin/admin.php
-/wp-admin/install.php
 /wp-admin/setup-config.php
-/wp-admin/network
 /wp-admin/network/admin.php
-/xmlrpc.php
-/wordpress/wp-login.php
-/blog/wp-login.php
-/wp/wp-login.php
 /site/wp-login.php
 /old/wp-login.php
 /backup/wp-login.php

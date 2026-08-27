@@ -1,5 +1,3 @@
 # aaPanel / BT-Panel.
-/login.html
 /BT-Panel
-/btpanel
 /safe/login

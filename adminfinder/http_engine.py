@@ -29,6 +29,12 @@ from .util import (
 
 log = logging.getLogger("adminfinder.http")
 
+if sys.platform == "win32":
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    except Exception:
+        pass
+
 _CURL_HTTP = {1: "http/1.0", 2: "http/1.1", 3: "h2", 4: "h2", 30: "h3", 31: "h3"}
 
 
@@ -96,10 +102,13 @@ class LoopThread:
     """Dedicated asyncio loop so thread workers can await curl_cffi/httpx."""
 
     def __init__(self) -> None:
-        if sys.platform == "win32":
-            self.loop = asyncio.SelectorEventLoop()
-        else:
+        try:
             self.loop = asyncio.new_event_loop()
+        except Exception:
+            if sys.platform == "win32":
+                self.loop = asyncio.SelectorEventLoop()
+            else:
+                raise
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._main, name="aegis-http-loop", daemon=True)
         self._thread.start()

@@ -3,6 +3,5 @@
 /downloader/index.php
 /index.php/adminhtml
 /adminhtml
-/setup
 /setup/index.php
 /release_messages

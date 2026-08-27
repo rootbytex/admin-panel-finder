@@ -1,5 +1,4 @@
 # Joomla-only paths.
-/administrator/index.php
 /administrator/index.php?option=com_login
 /administrator/index.php?option=com_users&view=login
 /administrator/manifests/files/joomla.xml
